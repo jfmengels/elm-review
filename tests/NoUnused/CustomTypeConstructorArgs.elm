@@ -688,8 +688,66 @@ compareTypes context list acc =
                             , customTypesNotToReport = acc.customTypesNotToReport
                             }
 
-                -- The rest is other impossible combinations, such as `( ListExpr _, RecordExpr _ )`
-                -- Or non-reducible values, such as `FunctionOrValue` or `Application`that we want to compare
+                ( Expression.Application (((Node _ (Expression.FunctionOrValue _ _)) as fnNode) :: _), _ ) ->
+                    let
+                        constructors : Set ( ConstructorName, ModuleName )
+                        constructors =
+                            findCustomTypeConstructors context [ fnNode ] Set.empty
+                    in
+                    if Set.isEmpty constructors then
+                        let
+                            ( typeVars, customTypesNotToReport ) =
+                                avoidReportingCustomTypes
+                                    [ context.getType leftRange |> Result.withDefault Type.Unit
+                                    , context.getType rightRange |> Result.withDefault Type.Unit
+                                    ]
+                                    Set.empty
+                                    acc.customTypesNotToReport
+                        in
+                        compareTypes context
+                            rest
+                            { constructorsNotToReport = acc.constructorsNotToReport
+                            , customTypesNotToReport = customTypesNotToReport
+                            }
+
+                    else
+                        compareTypes context
+                            rest
+                            { constructorsNotToReport = Set.union constructors acc.constructorsNotToReport
+                            , customTypesNotToReport = acc.customTypesNotToReport
+                            }
+
+                ( _, Expression.Application (((Node _ (Expression.FunctionOrValue _ _)) as fnNode) :: _) ) ->
+                    let
+                        constructors : Set ( ConstructorName, ModuleName )
+                        constructors =
+                            findCustomTypeConstructors context [ fnNode ] Set.empty
+                    in
+                    if Set.isEmpty constructors then
+                        let
+                            ( typeVars, customTypesNotToReport ) =
+                                avoidReportingCustomTypes
+                                    [ context.getType leftRange |> Result.withDefault Type.Unit
+                                    , context.getType rightRange |> Result.withDefault Type.Unit
+                                    ]
+                                    Set.empty
+                                    acc.customTypesNotToReport
+                        in
+                        compareTypes context
+                            rest
+                            { constructorsNotToReport = acc.constructorsNotToReport
+                            , customTypesNotToReport = customTypesNotToReport
+                            }
+
+                    else
+                        compareTypes context
+                            rest
+                            { constructorsNotToReport = Set.union constructors acc.constructorsNotToReport
+                            , customTypesNotToReport = acc.customTypesNotToReport
+                            }
+
+                -- The rest is either impossible combinations, such as `( ListExpr _, RecordExpr _ )`
+                -- or non-reducible values, such as `FunctionOrValue` or `Application`that we want to compare
                 _ ->
                     -- TODO
                     let
