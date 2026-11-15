@@ -532,6 +532,23 @@ scopeVisitor { scopeProvider, child, node } context =
                         functionNameRange.end
                         declaration.arguments
                         (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
+
+                isUsed : String -> Bool
+                isUsed =
+                    isUsedPredicate scopeProvider child
+
+                used : Set String
+                used =
+                    List.foldl
+                        (\d set ->
+                            if d.name /= "" && isUsed d.name then
+                                Set.insert d.name set
+
+                            else
+                                set
+                        )
+                        Set.empty
+                        (List.concat declared)
             in
             if List.isEmpty declaration.arguments then
                 ( [], { context | locationsToIgnoreFunctionCalls = [] } )
