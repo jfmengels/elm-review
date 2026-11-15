@@ -145,6 +145,7 @@ moduleVisitor schema =
         |> Rule.withExpressionEnterVisitor (\node context -> ( [], expressionEnterVisitor node context ))
         |> Rule.withLetDeclarationEnterVisitor (\_ letDeclaration context -> ( [], letDeclarationEnterVisitor letDeclaration context ))
         |> Rule.withLetDeclarationExitVisitor letDeclarationExitVisitor
+        |> Rule.withScopeVisitor scopeVisitor
         |> Rule.withScopeExitVisitor scopeExitVisitor
 
 
@@ -535,21 +536,53 @@ declarationExitVisitor (Node _ node) context =
             ( [], context )
 
 
+scopeVisitor : { s | scopeProvider : ScopeProvider, child : Scope, node : Node Expression } -> ModuleContext -> ( List (Rule.Error {}), ModuleContext )
+scopeVisitor { scopeProvider, child, node } context =
+    case Scope.origin child of
+        ScopeOrigin.Lambda _ ->
+            ( [], context )
+
+        ScopeOrigin.Function _ _ ->
+            ( [], context )
+
+        ScopeOrigin.LetBlock _ ->
+            ( []
+            , { context
+                | scopes =
+                    NonemptyList.cons
+                        { functionName = "$"
+                        , declared = []
+                        , functionsDeclaredInSubScope = Set.empty
+                        , used = Set.empty
+                        , usedRecursively = Set.empty
+                        , toReport = []
+                        , locationsToIgnoreForFunctionCalls = []
+                        }
+                        context.scopes
+              }
+            )
+
+        ScopeOrigin.CaseBranch _ ->
+            ( [], context )
+
+        ScopeOrigin.TopLevel ->
+            ( [], context )
+
+
 scopeExitVisitor : { s | scopeProvider : ScopeProvider, child : Scope, node : Node Expression } -> ModuleContext -> ( List (Rule.Error {}), ModuleContext )
 scopeExitVisitor { scopeProvider, child, node } context =
     case Scope.origin child of
         ScopeOrigin.Lambda _ ->
             report context
 
-        ScopeOrigin.Function (Node range _) ->
-            if range.start.column == 1 then
-                ( [], context )
+        ScopeOrigin.Function (Node range _) ScopeOrigin.TopLevelFunction ->
+            ( [], context )
 
-            else
-                ( [], context )
+        ScopeOrigin.Function (Node range _) ScopeOrigin.LetFunction ->
+            ( [], context )
 
         ScopeOrigin.LetBlock _ ->
-            ( [], context )
+            report context
 
         ScopeOrigin.CaseBranch _ ->
             ( [], context )
