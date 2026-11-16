@@ -21,6 +21,7 @@ import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Pat
 import Review.Fix as Fix exposing (Fix)
 import Review.ModuleNameLookupTable as ModuleNameLookupTable exposing (ModuleNameLookupTable)
 import Review.Resources.Binding as Binding
+import Review.Resources.Reference as Reference exposing (Reference)
 import Review.Resources.Scope as Scope exposing (Scope)
 import Review.Resources.ScopeOrigin as ScopeOrigin
 import Review.Resources.ScopeProvider as ScopeProvider exposing (ScopeProvider)
@@ -533,30 +534,61 @@ scopeVisitor { scopeProvider, child, node } context =
                         declaration.arguments
                         (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
 
-                isUsed : String -> Bool
-                isUsed =
-                    isUsedPredicate scopeProvider child
+                recursiveFunctionCallArguments : List (Array Range)
+                recursiveFunctionCallArguments =
+                    referencesToName scopeProvider child functionName
+                        |> List.map Reference.range
+                        |> List.filter (\refRange -> isInside refRange.start (Node.range declaration.expression))
+                        |> List.map (\refRange -> findFunctionCallArguments refRange [] [ declaration.expression ])
+                        |> List.map (List.map Node.range >> Array.fromList)
 
                 usage : { used : Set String, usedRecursively : Set String }
                 usage =
                     List.foldl
-                        (\{ name } ({ used, usedRecursively } as acc) ->
+                        (\{ name, path } ({ used, usedRecursively } as acc) ->
                             if name == "" then
                                 acc
 
-                            else if isUsed name then
-                                if Debug.todo "isUsedRecursively" name then
-                                    { used = used
-                                    , usedRecursively = Set.insert name usedRecursively
-                                    }
-
-                                else
-                                    { used = Set.insert name used
-                                    , usedRecursively = usedRecursively
-                                    }
-
                             else
-                                acc
+                                case referencesToName scopeProvider child name of
+                                    [] ->
+                                        acc
+
+                                    (_ :: _) as references ->
+                                        let
+                                            locationsToIgnoreForRecursiveArguments : Maybe (List Range)
+                                            locationsToIgnoreForRecursiveArguments =
+                                                recursiveFunctionCallArguments
+                                                    |> List.map (Array.get path.index)
+                                                    |> onlyJusts
+
+                                            isUsedRecursively : Bool
+                                            isUsedRecursively =
+                                                case locationsToIgnoreForRecursiveArguments of
+                                                    Nothing ->
+                                                        False
+
+                                                    Just locationsToIgnore ->
+                                                        List.all
+                                                            (\ref ->
+                                                                let
+                                                                    refRange : Range
+                                                                    refRange =
+                                                                        Reference.range ref
+                                                                in
+                                                                List.any (\loc -> isInside refRange.start loc) locationsToIgnore
+                                                            )
+                                                            references
+                                        in
+                                        if isUsedRecursively then
+                                            { used = used
+                                            , usedRecursively = Set.insert name usedRecursively
+                                            }
+
+                                        else
+                                            { used = Set.insert name used
+                                            , usedRecursively = usedRecursively
+                                            }
                         )
                         { used = Set.empty, usedRecursively = Set.empty }
                         (List.concat declared)
@@ -651,6 +683,40 @@ isUsedPredicate scopeProvider scope =
 
             Nothing ->
                 True
+
+
+referencesToName : ScopeProvider -> Scope -> String -> List Reference
+referencesToName scopeProvider scope name =
+    case Scope.valueBinding scope name of
+        Just binding ->
+            ScopeProvider.valueReferences scopeProvider (Binding.id binding)
+
+        Nothing ->
+            []
+
+
+onlyJusts : List (Maybe a) -> Maybe (List a)
+onlyJusts list =
+    onlyJustsHelp list []
+
+
+onlyJustsHelp : List (Maybe a) -> List a -> Maybe (List a)
+onlyJustsHelp list acc =
+    case list of
+        [] ->
+            Just acc
+
+        (Just a) :: rest ->
+            onlyJustsHelp rest (a :: acc)
+
+        Nothing :: _ ->
+            Nothing
+
+
+isInside : Location -> Range -> Bool
+isInside target range =
+    (Range.compareLocations target range.start /= LT)
+        && (Range.compareLocations target range.end /= GT)
 
 
 getArgNames : List (List Declared) -> FunctionArgs
@@ -1344,52 +1410,68 @@ recursiveParameterError functionName arg =
                 |> ReportNow
 
 
-findFunctionCallArguments : Range -> List (Node Expression) -> List (Node Expression) -> Maybe (List (Node Expression))
+findFunctionCallArguments : Range -> List (Node Expression) -> List (Node Expression) -> List (Node Expression)
 findFunctionCallArguments target parents nodes =
     case nodes of
         [] ->
-            Nothing
+            []
 
         ((Node range expr) as node) :: rest ->
-            case Range.compareLocations target.start range.start of
-                GT ->
-                    Nothing
+            if target == range then
+                extractFunctionCallArguments target parents
 
-                LT ->
-                    findFunctionCallArguments target parents rest
+            else if isInside target.start range then
+                findFunctionCallArguments target (node :: parents) (children expr)
 
-                EQ ->
-                    case Range.compareLocations target.end range.end of
-                        GT ->
-                            Nothing
-
-                        LT ->
-                            findFunctionCallArguments target (node :: parents) (children expr)
-
-                        EQ ->
-                            extractFunctionCallArguments target parents
+            else
+                findFunctionCallArguments target parents rest
 
 
-extractFunctionCallArguments : Range -> List (Node Expression) -> Maybe (List (Node Expression))
+extractFunctionCallArguments : Range -> List (Node Expression) -> List (Node Expression)
 extractFunctionCallArguments target parents =
     case parents of
         [] ->
-            Nothing
+            []
 
-        (Node _ parent) :: rest ->
+        (Node parentRange parent) :: rest ->
             case parent of
                 Expression.Application ((Node range _) :: args) ->
                     if target == range then
-                        -- TODO Also check for <| and |> as parent to add an argument
                         -- TODO Also check for parens as parent that is wrapped in <| and |> or function call (first node
-                        Just args
+                        case findExtraArgument parentRange rest of
+                            Just extraArgument ->
+                                args ++ [ extraArgument ]
+
+                            Nothing ->
+                                args
 
                     else
-                        Nothing
+                        []
 
                 -- TODO Also check for FunctionOrValue with things above
                 _ ->
-                    Nothing
+                    []
+
+
+findExtraArgument : Range -> List (Node Expression) -> Maybe (Node Expression)
+findExtraArgument target rest =
+    case rest of
+        (Node _ (Expression.OperatorApplication "<|" _ (Node fnRange _) arg)) :: _ ->
+            if target == fnRange then
+                Just arg
+
+            else
+                Nothing
+
+        (Node _ (Expression.OperatorApplication "|>" _ arg (Node fnRange _))) :: _ ->
+            if target == fnRange then
+                Just arg
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 children : Expression -> List (Node Expression)
