@@ -1342,3 +1342,113 @@ recursiveParameterError functionName arg =
         _ ->
             Rule.error details arg.range
                 |> ReportNow
+
+
+findFunctionCallArguments : Range -> List (Node Expression) -> List (Node Expression) -> Maybe (List (Node Expression))
+findFunctionCallArguments target parents nodes =
+    case nodes of
+        [] ->
+            Nothing
+
+        ((Node range expr) as node) :: rest ->
+            case Range.compareLocations target.start range.start of
+                GT ->
+                    Nothing
+
+                LT ->
+                    findFunctionCallArguments target parents rest
+
+                EQ ->
+                    case Range.compareLocations target.end range.end of
+                        GT ->
+                            Nothing
+
+                        LT ->
+                            findFunctionCallArguments target (node :: parents) (children expr)
+
+                        EQ ->
+                            extractFunctionCallArguments target parents
+
+
+extractFunctionCallArguments : Range -> List (Node Expression) -> Maybe (List (Node Expression))
+extractFunctionCallArguments target parents =
+    case parents of
+        [] ->
+            Nothing
+
+        (Node _ parent) :: rest ->
+            case parent of
+                Expression.Application ((Node range _) :: args) ->
+                    if target == range then
+                        -- TODO Also check for <| and |> as parent to add an argument
+                        -- TODO Also check for parens as parent that is wrapped in <| and |> or function call (first node
+                        Just args
+
+                    else
+                        Nothing
+
+                -- TODO Also check for FunctionOrValue with things above
+                _ ->
+                    Nothing
+
+
+children : Expression -> List (Node Expression)
+children expression =
+    case expression of
+        Expression.Application expressions ->
+            expressions
+
+        Expression.OperatorApplication "<|" _ left right ->
+            [ left, right ]
+
+        Expression.OperatorApplication "|>" _ left right ->
+            [ left, right ]
+
+        Expression.OperatorApplication _ _ left right ->
+            [ left, right ]
+
+        Expression.ListExpr elements ->
+            elements
+
+        Expression.IfBlock cond then_ else_ ->
+            [ cond, then_, else_ ]
+
+        Expression.ParenthesizedExpression expr ->
+            [ expr ]
+
+        Expression.LetExpression letBlock ->
+            List.foldr
+                (\(Node _ let_) list ->
+                    case let_ of
+                        Expression.LetFunction { declaration } ->
+                            (Node.value declaration).expression :: list
+
+                        Expression.LetDestructuring _ expr ->
+                            expr :: list
+                )
+                [ letBlock.expression ]
+                letBlock.declarations
+
+        Expression.CaseExpression caseBlock ->
+            caseBlock.expression :: List.map Tuple.second caseBlock.cases
+
+        Expression.LambdaExpression lambda ->
+            [ lambda.expression ]
+
+        Expression.TupledExpression expressions ->
+            expressions
+
+        Expression.RecordExpr fields ->
+            List.map (\(Node _ ( _, expr )) -> expr) fields
+
+        Expression.RecordUpdateExpression _ setters ->
+            List.map (\(Node _ ( _, expr )) -> expr) setters
+
+        Expression.Negation expr ->
+            [ expr ]
+
+        Expression.RecordAccess expr _ ->
+            [ expr ]
+
+        _ ->
+            []
