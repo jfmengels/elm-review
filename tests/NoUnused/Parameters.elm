@@ -937,12 +937,7 @@ expressionEnterVisitor : Node Expression -> ModuleContext -> ModuleContext
 expressionEnterVisitor (Node range node) context =
     case node of
         Expression.FunctionOrValue _ name ->
-            context
-                |> markValueAsUsed range name
-                |> registerFunctionCallReference name range []
-
-        Expression.RecordUpdateExpression (Node nameRange name) _ ->
-            markValueAsUsed nameRange name context
+            registerFunctionCallReference name range [] context
 
         Expression.Application ((Node fnRange (Expression.FunctionOrValue _ fnName)) :: arguments) ->
             registerFunctionCallReference fnName fnRange arguments context
@@ -1063,32 +1058,6 @@ ignoreLocationsForRecursiveArguments fnArgs nodes index acc =
             ignoreLocationsForRecursiveArguments fnArgs rest (index + 1) newAcc
 
 
-markValueAsUsed : Range -> String -> ModuleContext -> ModuleContext
-markValueAsUsed range name context =
-    if isVariableOrFunctionName name then
-        case ModuleNameLookupTable.moduleNameAt context.lookupTable range of
-            Just [] ->
-                { context
-                    | scopes =
-                        NonemptyList.mapHead
-                            (\scope ->
-                                -- TODO Avoid changing context if name is not a parameter
-                                if shouldBeIgnored range name context then
-                                    { scope | usedRecursively = Set.insert name scope.usedRecursively }
-
-                                else
-                                    { scope | used = Set.insert name scope.used }
-                            )
-                            context.scopes
-                }
-
-            _ ->
-                context
-
-    else
-        context
-
-
 isVariableOrFunctionName : String -> Bool
 isVariableOrFunctionName name =
     case name |> String.slice 0 1 |> String.toList |> List.head of
@@ -1099,29 +1068,12 @@ isVariableOrFunctionName name =
             False
 
 
-shouldBeIgnored : Range -> String -> ModuleContext -> Bool
-shouldBeIgnored range name context =
-    case Dict.get name context.locationsToIgnoreForRecursiveArguments of
-        Just ranges ->
-            List.any (isRangeIncluded range) ranges
-
-        Nothing ->
-            False
-
-
-isRangeIncluded : Range -> Range -> Bool
-isRangeIncluded inner outer =
-    (Range.compareLocations inner.start outer.start /= LT)
-        && (Range.compareLocations inner.end outer.end /= GT)
-
-
-markAllAsUsed : CustomScope -> Set String -> List ArgumentToReport -> Nonempty CustomScope -> Nonempty CustomScope
-markAllAsUsed subScope names toReport scopes =
+mergeScopes : CustomScope -> List ArgumentToReport -> Nonempty CustomScope -> Nonempty CustomScope
+mergeScopes subScope toReport scopes =
     NonemptyList.mapHead
         (\scope ->
             { scope
-                | used = Set.union names scope.used
-                , toReport = toReport ++ scope.toReport
+                | toReport = toReport ++ scope.toReport
                 , functionsDeclaredInSubScope = List.foldl (\arg set -> Set.insert arg.path.functionName set) scope.functionsDeclaredInSubScope subScope.declared
             }
         )
@@ -1142,7 +1094,7 @@ report context =
     in
     ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
     , { context
-        | scopes = markAllAsUsed headScope remainingUsed reportLater scopes
+        | scopes = mergeScopes headScope reportLater scopes
         , functionCallsWithArguments = Set.foldl Dict.remove context.functionCallsWithArguments headScope.functionsDeclaredInSubScope
         , recursiveFunctions = Dict.remove headScope.functionName context.recursiveFunctions
       }
