@@ -570,6 +570,7 @@ scopeVisitor { scopeProvider, child, node } context =
 
                                     (_ :: _) as references ->
                                         let
+                                            -- TODO Optimize computation
                                             locationsToIgnoreForRecursiveArguments : Maybe (List Range)
                                             locationsToIgnoreForRecursiveArguments =
                                                 recursiveFunctionCallArguments
