@@ -8,6 +8,7 @@ module NoUnused.Parameters exposing (rule)
 
 import Array exposing (Array)
 import Dict exposing (Dict)
+import Elm.Syntax.Declaration as Declaration
 import Elm.Syntax.Expression as Expression exposing (Expression)
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
@@ -178,6 +179,7 @@ type alias ModuleContext =
     , functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
     , locationsToIgnoreFunctionCalls : List Location
     , functionsFromOtherModulesToFix : Set ( ModuleName, FunctionName )
+    , topLevelExpressions : List (Node Expression)
     }
 
 
@@ -245,7 +247,7 @@ type Source
 fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
-        (\lookupTable projectContext ->
+        (\lookupTable ast projectContext ->
             { lookupTable = lookupTable
             , scopes =
                 NonemptyList.fromElement
@@ -269,9 +271,21 @@ fromProjectToModule =
                     )
                     Set.empty
                     projectContext.toReport
+            , topLevelExpressions =
+                List.filterMap
+                    (\(Node _ decl) ->
+                        case decl of
+                            Declaration.FunctionDeclaration { declaration } ->
+                                Just (Node.value declaration).expression
+
+                            _ ->
+                                Nothing
+                    )
+                    ast.declarations
             }
         )
         |> Rule.withModuleNameLookupTable
+        |> Rule.withFullAst
 
 
 fromModuleToProject : Rule.ContextCreator ModuleContext ( List (Rule.Error {}), ProjectContext )
@@ -616,6 +630,7 @@ scopeVisitor { scopeProvider, child, node } context =
                   , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
                   , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
                   , locationsToIgnoreFunctionCalls = context.locationsToIgnoreFunctionCalls
+                  , topLevelExpressions = context.topLevelExpressions
                   }
                 )
 
