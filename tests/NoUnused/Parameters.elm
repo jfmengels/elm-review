@@ -1086,10 +1086,10 @@ report context =
         ( headScope, scopes ) =
             NonemptyList.headAndPop context.scopes
 
-        { reportLater, reportNow, remainingUsed } =
+        { reportLater, reportNow } =
             List.foldl
                 (findErrorsAndVariablesNotPartOfScope headScope)
-                { reportLater = [], reportNow = [], remainingUsed = headScope.used }
+                { reportLater = [], reportNow = [] }
                 headScope.declared
     in
     ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
@@ -1208,17 +1208,14 @@ prettyRemovalRange range position callSite =
 findErrorsAndVariablesNotPartOfScope :
     CustomScope
     -> Declared
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}), remainingUsed : Set String }
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}), remainingUsed : Set String }
-findErrorsAndVariablesNotPartOfScope scope declared ({ reportLater, reportNow, remainingUsed } as acc) =
+    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
+    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
+findErrorsAndVariablesNotPartOfScope scope declared ({ reportLater, reportNow } as acc) =
     if Set.member declared.name scope.usedRecursively then
         -- If variable was used as a recursive argument
-        if Set.member declared.name remainingUsed then
+        if Set.member declared.name scope.used then
             -- If variable was used somewhere else as well
-            { reportLater = reportLater
-            , reportNow = reportNow
-            , remainingUsed = Set.remove declared.name remainingUsed
-            }
+            acc
 
         else
         -- If variable was used ONLY as a recursive argument
@@ -1231,10 +1228,9 @@ findErrorsAndVariablesNotPartOfScope scope declared ({ reportLater, reportNow, r
             recursiveParameterError scope.functionName declared
                 |> accumulate acc
 
-    else if Set.member declared.name remainingUsed then
+    else if Set.member declared.name scope.used then
         { reportLater = reportLater
         , reportNow = reportNow
-        , remainingUsed = Set.remove declared.name remainingUsed
         }
 
     else
@@ -1243,21 +1239,19 @@ findErrorsAndVariablesNotPartOfScope scope declared ({ reportLater, reportNow, r
 
 
 accumulate :
-    { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}), remainingUsed : Set String }
+    { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
     -> ReportTime
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}), remainingUsed : Set String }
-accumulate { reportLater, reportNow, remainingUsed } reportTime =
+    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
+accumulate { reportLater, reportNow } reportTime =
     case reportTime of
         ReportNow error ->
             { reportLater = reportLater
             , reportNow = error :: reportNow
-            , remainingUsed = remainingUsed
             }
 
         ReportLater error ->
             { reportLater = error :: reportLater
             , reportNow = reportNow
-            , remainingUsed = remainingUsed
             }
 
 
