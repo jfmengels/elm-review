@@ -669,6 +669,17 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
                 acc
 
+            else if usedRecursively && not arg.tryToRemoveArg then
+                let
+                    error : Rule.Error {}
+                    error =
+                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
+                in
+                { reportNow = error :: acc.reportNow
+                , reportLater = acc.reportLater
+                , functionCallsWithArguments = acc.functionCallsWithArguments
+                }
+
             else if not usedRecursively then
                 -- Entirely unused
                 if arg.tryToRemoveArg then
@@ -730,7 +741,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                     , functionCallsWithArguments = acc.functionCallsWithArguments
                     }
 
-            else if arg.tryToRemoveArg then
+            else
                 let
                     xyz : ReportTime
                     xyz =
@@ -774,17 +785,6 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                                 (List.map Tuple.second functionCallArguments)
                                 acc.functionCallsWithArguments
                         }
-
-            else
-                let
-                    error : Rule.Error {}
-                    error =
-                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
-                in
-                { reportNow = error :: acc.reportNow
-                , reportLater = acc.reportLater
-                , functionCallsWithArguments = acc.functionCallsWithArguments
-                }
 
 
 referencesToName : ScopeProvider -> Scope -> String -> List Reference
