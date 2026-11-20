@@ -1183,10 +1183,7 @@ report context =
                 headScope.declared
     in
     ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
-    , { context
-        | functionCallsWithArguments = Set.foldl Dict.remove context.functionCallsWithArguments headScope.functionsDeclaredInSubScope
-        , recursiveFunctions = Dict.remove headScope.functionName context.recursiveFunctions
-      }
+    , context
     )
 
 
