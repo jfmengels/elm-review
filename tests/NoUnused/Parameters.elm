@@ -680,6 +680,17 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 , functionCallsWithArguments = acc.functionCallsWithArguments
                 }
 
+            else if not usedRecursively && not arg.tryToRemoveArg then
+                let
+                    error : Rule.Error {}
+                    error =
+                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
+                in
+                { reportNow = error :: acc.reportNow
+                , reportLater = acc.reportLater
+                , functionCallsWithArguments = acc.functionCallsWithArguments
+                }
+
             else if not usedRecursively && arg.tryToRemoveArg then
                 if Dict.member functionName context.exposed then
                     let
@@ -727,17 +738,6 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
 
                         Nothing ->
                             acc
-
-            else if not usedRecursively && not arg.tryToRemoveArg then
-                let
-                    error : Rule.Error {}
-                    error =
-                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
-                in
-                { reportNow = error :: acc.reportNow
-                , reportLater = acc.reportLater
-                , functionCallsWithArguments = acc.functionCallsWithArguments
-                }
 
             else
                 let
