@@ -1184,8 +1184,7 @@ report context =
     in
     ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
     , { context
-        | scopes = mergeScopes headScope scopes
-        , functionCallsWithArguments = Set.foldl Dict.remove context.functionCallsWithArguments headScope.functionsDeclaredInSubScope
+        | functionCallsWithArguments = Set.foldl Dict.remove context.functionCallsWithArguments headScope.functionsDeclaredInSubScope
         , recursiveFunctions = Dict.remove headScope.functionName context.recursiveFunctions
       }
     )
