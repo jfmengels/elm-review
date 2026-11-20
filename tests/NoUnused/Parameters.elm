@@ -191,7 +191,6 @@ type alias CustomScope =
     , used : Set String
     , usedRecursively : Set FunctionName
     , toReport : List ArgumentToReport
-    , locationsToIgnoreForFunctionCalls : List Location
     }
 
 
@@ -259,7 +258,6 @@ fromProjectToModule =
                     , used = Set.empty
                     , usedRecursively = Set.empty
                     , toReport = []
-                    , locationsToIgnoreForFunctionCalls = []
                     }
             , toReportLater = []
             , recursiveFunctions = Dict.empty
@@ -528,7 +526,6 @@ scopeVisitor { scopeProvider, child, node } context =
                             , used = used
                             , usedRecursively = Set.empty
                             , toReport = []
-                            , locationsToIgnoreForFunctionCalls = []
                             }
                             context.scopes
                 }
@@ -672,7 +669,6 @@ scopeVisitor { scopeProvider, child, node } context =
                             , used = Set.empty
                             , usedRecursively = Set.empty
                             , toReport = []
-                            , locationsToIgnoreForFunctionCalls = []
                             }
                             context.scopes
                   , toReportLater = reportLater
@@ -696,7 +692,6 @@ scopeVisitor { scopeProvider, child, node } context =
                         , used = Set.empty
                         , usedRecursively = Set.empty
                         , toReport = []
-                        , locationsToIgnoreForFunctionCalls = []
                         }
                         context.scopes
               }
