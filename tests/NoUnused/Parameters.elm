@@ -630,19 +630,18 @@ scopeVisitor { scopeProvider, child, node } context =
 
 type Usage
     = Used
-    | Unused
-    | OnlyUsedRecursively
+    | Unused Bool
 
 
 figureOutUsage : ScopeProvider -> Scope -> List (Array (Node Expression)) -> Declared -> Usage
 figureOutUsage scopeProvider scope recursiveFunctionCallArguments arg =
     case referencesToName scopeProvider scope arg.name of
         [] ->
-            Unused
+            Unused False
 
         (_ :: _) as references ->
             if isUsedRecursively recursiveFunctionCallArguments arg.path references then
-                OnlyUsedRecursively
+                Unused True
 
             else
                 Used
@@ -663,7 +662,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
         Used ->
             acc
 
-        Unused ->
+        Unused False ->
             -- Entirely unused
             if arg.tryToRemoveArg then
                 if Dict.member functionName context.exposed then
@@ -724,7 +723,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 , functionCallsWithArguments = acc.functionCallsWithArguments
                 }
 
-        OnlyUsedRecursively ->
+        Unused True ->
             -- If variable was used only as a recursive argument
             if arg.path.hasOnlyOneArgument then
                 -- If variable is the sole argument
