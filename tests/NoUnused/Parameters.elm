@@ -480,7 +480,6 @@ scopeVisitor { scopeProvider, child } context =
                 declared : List Declared
                 declared =
                     findDeclared Lambda { row = range.start.row, column = range.start.column + 1 } args Nothing
-                        |> List.concat
 
                 errors : List (Rule.Error {})
                 errors =
@@ -513,7 +512,7 @@ scopeVisitor { scopeProvider, child } context =
                     (Node functionNameRange functionName) =
                         declaration.name
 
-                    declared : List (List Declared)
+                    declared : List Declared
                     declared =
                         findDeclared
                             NamedFunction
@@ -557,7 +556,7 @@ scopeVisitor { scopeProvider, child } context =
                             , reportLater = context.toReportLater
                             , functionCallsWithArguments = context.functionCallsWithArguments
                             }
-                            (List.concat declared)
+                            declared
                 in
                 ( reportNow
                 , { currentModuleName = context.currentModuleName
@@ -1023,7 +1022,7 @@ prettyRemovalRange range position callSite =
             range
 
 
-findDeclared : Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List (List Declared)
+findDeclared : Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List Declared
 findDeclared source previousEnd arguments typeAnnotation =
     findDeclaredHelp
         source
@@ -1033,7 +1032,7 @@ findDeclared source previousEnd arguments typeAnnotation =
         []
 
 
-findDeclaredHelp : Source -> Location -> Path -> List (Node Pattern) -> List (List Declared) -> List (List Declared)
+findDeclaredHelp : Source -> Location -> Path -> List (Node Pattern) -> List Declared -> List Declared
 findDeclaredHelp source previousEnd path arguments acc =
     case arguments of
         [] ->
@@ -1045,7 +1044,7 @@ findDeclaredHelp source previousEnd path arguments acc =
                 end
                 (ParameterPath.nextArgument path)
                 remainingArguments
-                (getParametersFromPatterns path previousEnd source arg :: acc)
+                (getParametersFromPatterns path previousEnd source arg ++ acc)
 
 
 errorsDetails : Declared -> { message : String, details : List String }
