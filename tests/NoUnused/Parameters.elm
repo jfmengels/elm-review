@@ -1384,9 +1384,11 @@ extractFunctionCallArguments target parents =
 
         (Node parentRange parent) :: rest ->
             case parent of
+                Expression.ParenthesizedExpression (Node exprRange _) ->
+                    extractFunctionCallArguments exprRange rest
+
                 Expression.Application ((Node range _) :: args) ->
                     if target == range then
-                        -- TODO Also check for parens as parent that is wrapped in <| and |> or function call (first node
                         case findExtraArgument parentRange rest of
                             Just extraArgument ->
                                 args ++ [ extraArgument ]
