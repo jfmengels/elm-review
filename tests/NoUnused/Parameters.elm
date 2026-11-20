@@ -684,9 +684,19 @@ scopeVisitor { scopeProvider, child, node } context =
                                                 -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
                                                 acc
 
-                                            else
+                                            else if declaredElement.tryToRemoveArg then
                                                 recursiveParameterError functionName declaredElement
                                                     |> accumulate acc
+
+                                            else
+                                                let
+                                                    error : Rule.Error {}
+                                                    error =
+                                                        Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
+                                                in
+                                                { reportLater = acc.reportLater
+                                                , reportNow = error :: acc.reportNow
+                                                }
 
                                         else
                                             acc
