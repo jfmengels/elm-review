@@ -670,7 +670,34 @@ scopeVisitor { scopeProvider, child, node } context =
                                                 acc
 
                                             else if declaredElement.tryToRemoveArg then
-                                                case recursiveParameterError functionName declaredElement of
+                                                let
+                                                    xyz : ReportTime
+                                                    xyz =
+                                                        let
+                                                            details : { message : String, details : List String }
+                                                            details =
+                                                                { message = "Parameter `" ++ declaredElement.name ++ "` is only used in recursion"
+                                                                , details =
+                                                                    [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
+                                                                    , "You should either use this parameter somewhere, or remove it at the location I pointed at."
+                                                                    ]
+                                                                }
+                                                        in
+                                                        case declaredElement.kind of
+                                                            Parameter ->
+                                                                ReportLater
+                                                                    { functionName = functionName
+                                                                    , details = details
+                                                                    , path = declaredElement.path
+                                                                    , range = declaredElement.range
+                                                                    , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                                                    }
+
+                                                            _ ->
+                                                                Rule.error details declaredElement.range
+                                                                    |> ReportNow
+                                                in
+                                                case xyz of
                                                     ReportNow error ->
                                                         { reportNow = error :: acc.reportNow
                                                         , reportLater = acc.reportLater
@@ -1265,47 +1292,6 @@ errorsDetails { name, kind } =
             { message = "Tuple pattern is not needed"
             , details = [ "You should remove this pattern." ]
             }
-
-
-reportParameter : { message : String, details : List String } -> FunctionName -> Declared -> ReportTime
-reportParameter details functionName arg =
-    case arg.source of
-        NamedFunction ->
-            if arg.tryToRemoveArg then
-                ReportLater
-                    { functionName = functionName
-                    , details = details
-                    , path = arg.path
-                    , range = arg.range
-                    , backupWhenFixImpossible = arg.backupWhenFixImpossible
-                    }
-
-            else
-                ReportNow (Rule.errorWithFix details arg.range arg.toIgnoredFix)
-
-        Lambda ->
-            ReportNow (Rule.errorWithFix details arg.range arg.toIgnoredFix)
-
-
-recursiveParameterError : String -> Declared -> ReportTime
-recursiveParameterError functionName arg =
-    let
-        details : { message : String, details : List String }
-        details =
-            { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
-            , details =
-                [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
-                , "You should either use this parameter somewhere, or remove it at the location I pointed at."
-                ]
-            }
-    in
-    case arg.kind of
-        Parameter ->
-            reportParameter details functionName arg
-
-        _ ->
-            Rule.error details arg.range
-                |> ReportNow
 
 
 findFunctionCallArguments : Range -> List (Node Expression) -> List (Node Expression) -> List (Node Expression)
