@@ -1899,6 +1899,24 @@ collect list (( xs, ys ) as acc) =
 """
                 |> Review.Test.run rule
                 |> Review.Test.expectNoErrors
+    , test "should not report destructured elements that are also referenced in recursion" <|
+        \() ->
+            """module A exposing (collect)
+collect list ( xs, ys ) =
+    case list of
+        element :: rest ->
+            case element of
+                X ->
+                    collect rest ( xs + 1, ys )
+
+                B ->
+                    collect rest ( xs, ys + 1 )
+
+        [] ->
+            ( xs, ys )
+"""
+                |> Review.Test.run rule
+                |> Review.Test.expectNoErrors
     , test "should not report recursive parameter when it's the only argument, as it leads to a compiler error" <|
         \() ->
             """module A exposing (crash)

@@ -588,7 +588,10 @@ figureOutUsage scopeProvider scope recursiveFunctionCallArguments arg =
             Unused False
 
         (_ :: _) as references ->
-            if isUsedRecursively recursiveFunctionCallArguments arg.path references then
+            if
+                not arg.path.isUnderAlias
+                    && isUsedRecursively recursiveFunctionCallArguments arg.path references
+            then
                 Unused True
 
             else
