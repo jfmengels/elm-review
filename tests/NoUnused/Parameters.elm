@@ -586,79 +586,75 @@ scopeVisitor { scopeProvider, child, node } context =
                     { reportLater, reportNow } =
                         List.foldl
                             (\({ name, path } as declaredElement) acc ->
-                                if name == "" then
-                                    acc
+                                case referencesToName scopeProvider child name of
+                                    [] ->
+                                        -- Entirely unused
+                                        if declaredElement.tryToRemoveArg then
+                                            if Dict.member functionName context.exposed then
+                                                let
+                                                    error : ArgumentToReport
+                                                    error =
+                                                        { functionName = functionName
+                                                        , details = errorsDetails declaredElement
+                                                        , path = declaredElement.path
+                                                        , range = declaredElement.range
+                                                        , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                                        }
+                                                in
+                                                { reportLater = error :: acc.reportLater
+                                                , reportNow = acc.reportNow
+                                                }
 
-                                else
-                                    case referencesToName scopeProvider child name of
-                                        [] ->
-                                            -- Entirely unused
-                                            if declaredElement.tryToRemoveArg then
-                                                if Dict.member functionName context.exposed then
-                                                    let
-                                                        error : ArgumentToReport
-                                                        error =
+                                            else
+                                                let
+                                                    callSites : List CallSite
+                                                    callSites =
+                                                        List.map Tuple.second functionCallArguments
+
+                                                    maybeError : Maybe (Rule.Error {})
+                                                    maybeError =
+                                                        reportError2
+                                                            callSites
                                                             { functionName = functionName
                                                             , details = errorsDetails declaredElement
                                                             , path = declaredElement.path
                                                             , range = declaredElement.range
                                                             , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
                                                             }
-                                                    in
-                                                    { reportLater = error :: acc.reportLater
-                                                    , reportNow = acc.reportNow
-                                                    }
-
-                                                else
-                                                    let
-                                                        callSites : List CallSite
-                                                        callSites =
-                                                            List.map Tuple.second functionCallArguments
-
-                                                        maybeError : Maybe (Rule.Error {})
-                                                        maybeError =
-                                                            reportError2
-                                                                callSites
-                                                                { functionName = functionName
-                                                                , details = errorsDetails declaredElement
-                                                                , path = declaredElement.path
-                                                                , range = declaredElement.range
-                                                                , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
-                                                                }
-                                                    in
-                                                    case maybeError of
-                                                        Just error ->
-                                                            { reportLater = acc.reportLater
-                                                            , reportNow = error :: acc.reportNow
-                                                            }
-
-                                                        Nothing ->
-                                                            acc
-
-                                            else
-                                                let
-                                                    error : Rule.Error {}
-                                                    error =
-                                                        Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
                                                 in
-                                                { reportLater = acc.reportLater
-                                                , reportNow = error :: acc.reportNow
-                                                }
+                                                case maybeError of
+                                                    Just error ->
+                                                        { reportLater = acc.reportLater
+                                                        , reportNow = error :: acc.reportNow
+                                                        }
 
-                                        (_ :: _) as references ->
-                                            if isUsedRecursively recursiveFunctionCallArguments path references then
-                                                -- If variable was used only as a recursive argument
-                                                if declaredElement.path.hasOnlyOneArgument then
-                                                    -- If variable is the sole argument
-                                                    -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
-                                                    acc
+                                                    Nothing ->
+                                                        acc
 
-                                                else
-                                                    recursiveParameterError functionName declaredElement
-                                                        |> accumulate acc
+                                        else
+                                            let
+                                                error : Rule.Error {}
+                                                error =
+                                                    Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
+                                            in
+                                            { reportLater = acc.reportLater
+                                            , reportNow = error :: acc.reportNow
+                                            }
+
+                                    (_ :: _) as references ->
+                                        if isUsedRecursively recursiveFunctionCallArguments path references then
+                                            -- If variable was used only as a recursive argument
+                                            if declaredElement.path.hasOnlyOneArgument then
+                                                -- If variable is the sole argument
+                                                -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
+                                                acc
 
                                             else
-                                                acc
+                                                recursiveParameterError functionName declaredElement
+                                                    |> accumulate acc
+
+                                        else
+                                            acc
                             )
                             { reportLater = context.toReportLater
                             , reportNow = []
