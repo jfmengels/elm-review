@@ -556,24 +556,27 @@ scopeVisitor { scopeProvider, child, node } context =
                             declaration.arguments
                             (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
 
-                    functionCallArguments : List ( Bool, Array (Node Expression) )
+                    functionCallArguments : List ( Bool, CallSite )
                     functionCallArguments =
                         referencesToName scopeProvider child functionName
                             |> List.map Reference.range
                             |> List.map
                                 (\refRange ->
                                     ( isInside refRange.start (Node.range declaration.expression)
-                                    , findFunctionCallArguments refRange [] context.topLevelExpressions
-                                        |> Array.fromList
+                                    , { fnNameEnd = refRange.end
+                                      , arguments =
+                                            findFunctionCallArguments refRange [] context.topLevelExpressions
+                                                |> Array.fromList
+                                      }
                                     )
                                 )
 
                     recursiveFunctionCallArguments : List (Array (Node Expression))
                     recursiveFunctionCallArguments =
                         List.filterMap
-                            (\( insideDeclaration, calls ) ->
+                            (\( insideDeclaration, { arguments } ) ->
                                 if insideDeclaration then
-                                    Just calls
+                                    Just arguments
 
                                 else
                                     Nothing
@@ -610,11 +613,7 @@ scopeVisitor { scopeProvider, child, node } context =
                                                     let
                                                         callSites : List CallSite
                                                         callSites =
-                                                            List.map
-                                                                (\( _, calls ) ->
-                                                                    { fnNameEnd = functionNameRange.end, arguments = calls }
-                                                                )
-                                                                functionCallArguments
+                                                            List.map Tuple.second functionCallArguments
 
                                                         maybeError : Maybe (Rule.Error {})
                                                         maybeError =
