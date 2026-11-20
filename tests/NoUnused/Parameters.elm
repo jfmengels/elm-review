@@ -554,10 +554,10 @@ scopeVisitor { scopeProvider, child, node } context =
                         |> List.map (\refRange -> findFunctionCallArguments refRange [] [ declaration.expression ])
                         |> List.map (List.map Node.range >> Array.fromList)
 
-                usage : { used : Set String, usedRecursively : Set String }
+                usage : { used : Set String, usedRecursively : Set String, reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
                 usage =
                     List.foldl
-                        (\{ name, path } ({ used, usedRecursively } as acc) ->
+                        (\{ name, path } ({ used, usedRecursively, reportLater, reportNow } as acc) ->
                             if name == "" then
                                 acc
 
@@ -596,14 +596,22 @@ scopeVisitor { scopeProvider, child, node } context =
                                         if isUsedRecursively then
                                             { used = used
                                             , usedRecursively = Set.insert name usedRecursively
+                                            , reportLater = reportLater
+                                            , reportNow = reportNow
                                             }
 
                                         else
                                             { used = Set.insert name used
                                             , usedRecursively = usedRecursively
+                                            , reportLater = reportLater
+                                            , reportNow = reportNow
                                             }
                         )
-                        { used = Set.empty, usedRecursively = Set.empty }
+                        { used = Set.empty
+                        , usedRecursively = Set.empty
+                        , reportLater = []
+                        , reportNow = []
+                        }
                         (List.concat declared)
             in
             if List.isEmpty declaration.arguments then
