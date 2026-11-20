@@ -680,13 +680,27 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 , functionCallsWithArguments = acc.functionCallsWithArguments
                 }
 
-            else if not usedRecursively then
+            else
+                let
+                    details : { message : String, details : List String }
+                    details =
+                        if usedRecursively then
+                            { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
+                            , details =
+                                [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
+                                , "You should either use this parameter somewhere, or remove it at the location I pointed at."
+                                ]
+                            }
+
+                        else
+                            errorsDetails arg
+                in
                 if Dict.member functionName context.exposed then
                     let
                         error : ArgumentToReport
                         error =
                             { functionName = functionName
-                            , details = errorsDetails arg
+                            , details = details
                             , path = arg.path
                             , range = arg.range
                             , backupWhenFixImpossible = arg.backupWhenFixImpossible
@@ -712,7 +726,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                             reportError2
                                 callSites
                                 { functionName = functionName
-                                , details = errorsDetails arg
+                                , details = details
                                 , path = arg.path
                                 , range = arg.range
                                 , backupWhenFixImpossible = arg.backupWhenFixImpossible
@@ -727,51 +741,6 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
 
                         Nothing ->
                             acc
-
-            else
-                let
-                    xyz : ReportTime
-                    xyz =
-                        let
-                            details : { message : String, details : List String }
-                            details =
-                                { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
-                                , details =
-                                    [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
-                                    , "You should either use this parameter somewhere, or remove it at the location I pointed at."
-                                    ]
-                                }
-                        in
-                        case arg.kind of
-                            Parameter ->
-                                ReportLater
-                                    { functionName = functionName
-                                    , details = details
-                                    , path = arg.path
-                                    , range = arg.range
-                                    , backupWhenFixImpossible = arg.backupWhenFixImpossible
-                                    }
-
-                            _ ->
-                                Rule.error details arg.range
-                                    |> ReportNow
-                in
-                case xyz of
-                    ReportNow error ->
-                        { reportNow = error :: acc.reportNow
-                        , reportLater = acc.reportLater
-                        , functionCallsWithArguments = acc.functionCallsWithArguments
-                        }
-
-                    ReportLater error ->
-                        { reportNow = acc.reportNow
-                        , reportLater = error :: acc.reportLater
-                        , functionCallsWithArguments =
-                            Dict.insert
-                                ( context.currentModuleName, functionName )
-                                (List.map Tuple.second functionCallArguments)
-                                acc.functionCallsWithArguments
-                        }
 
 
 referencesToName : ScopeProvider -> Scope -> String -> List Reference
