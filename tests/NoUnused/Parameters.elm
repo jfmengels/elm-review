@@ -174,6 +174,7 @@ type alias ModuleContext =
     { lookupTable : ModuleNameLookupTable
     , exposed : Dict String Bool
     , scopes : Nonempty CustomScope
+    , toReportLater : List ArgumentToReport
     , recursiveFunctions : Dict FunctionName FunctionArgs
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
     , functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
@@ -260,6 +261,7 @@ fromProjectToModule =
                     , toReport = []
                     , locationsToIgnoreForFunctionCalls = []
                     }
+            , toReportLater = []
             , recursiveFunctions = Dict.empty
             , functionCallsWithArguments = Dict.empty
             , functionCallsWithArgumentsForOtherModules = Dict.empty
@@ -607,7 +609,7 @@ scopeVisitor { scopeProvider, child, node } context =
                                             else
                                                 acc
                             )
-                            { reportLater = []
+                            { reportLater = context.toReportLater
                             , reportNow = []
                             }
                             (List.concat declared)
@@ -626,6 +628,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             , locationsToIgnoreForFunctionCalls = []
                             }
                             context.scopes
+                  , toReportLater = reportLater
                   , recursiveFunctions = Dict.empty
                   , functionCallsWithArguments = context.functionCallsWithArguments
                   , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
