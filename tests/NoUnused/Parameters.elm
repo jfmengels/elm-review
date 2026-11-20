@@ -244,6 +244,20 @@ fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
         (\lookupTable ast { exposed } projectContext ->
+            let
+                topLevelExpressions : List (Node Expression)
+                topLevelExpressions =
+                    List.filterMap
+                        (\(Node _ decl) ->
+                            case decl of
+                                Declaration.FunctionDeclaration { declaration } ->
+                                    Just (Node.value declaration).expression
+
+                                _ ->
+                                    Nothing
+                        )
+                        ast.declarations
+            in
             { lookupTable = lookupTable
             , exposed = exposed
             , toReportLater = []
@@ -257,17 +271,7 @@ fromProjectToModule =
                     )
                     Set.empty
                     projectContext.toReport
-            , topLevelExpressions =
-                List.filterMap
-                    (\(Node _ decl) ->
-                        case decl of
-                            Declaration.FunctionDeclaration { declaration } ->
-                                Just (Node.value declaration).expression
-
-                            _ ->
-                                Nothing
-                    )
-                    ast.declarations
+            , topLevelExpressions = topLevelExpressions
             }
         )
         |> Rule.withModuleNameLookupTable
