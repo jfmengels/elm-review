@@ -663,7 +663,13 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
             acc
 
         Unused usedRecursively ->
-            if not usedRecursively then
+            if usedRecursively && arg.path.hasOnlyOneArgument then
+                -- If variable was used only as a recursive argument
+                -- If variable is the sole argument
+                -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
+                acc
+
+            else if not usedRecursively then
                 -- Entirely unused
                 if arg.tryToRemoveArg then
                     if Dict.member functionName context.exposed then
@@ -723,12 +729,6 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                     , reportLater = acc.reportLater
                     , functionCallsWithArguments = acc.functionCallsWithArguments
                     }
-
-            else if arg.path.hasOnlyOneArgument then
-                -- If variable was used only as a recursive argument
-                -- If variable is the sole argument
-                -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
-                acc
 
             else if arg.tryToRemoveArg then
                 let
