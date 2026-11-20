@@ -200,7 +200,6 @@ type alias Declared =
     , kind : Kind
     , source : Source
     , path : Path
-    , tryToRemoveArg : Bool
     , toIgnoredFix : List Fix
     , backupWhenFixImpossible : BackupWhenFixImpossible
     }
@@ -618,7 +617,9 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
                 acc
 
-            else if not arg.tryToRemoveArg then
+            else if arg.path.isUnderAlias || arg.kind == Alias then
+                -- Removing parameter can lead to compile error, se we avoid removing the argument
+                -- Applying the ignored fix might unlock the argument removal fix afterwards.
                 let
                     error : Rule.Error {}
                     error =
@@ -768,7 +769,6 @@ getParametersFromPatterns path previousEnd source (Node range node) =
             [ { name = name
               , range = range
               , kind = Parameter
-              , tryToRemoveArg = not path.isUnderAlias
               , toIgnoredFix = ignoreFix
               , path = path
               , source = source
@@ -781,7 +781,6 @@ getParametersFromPatterns path previousEnd source (Node range node) =
                 [ { name = "_"
                   , range = range
                   , kind = Parameter
-                  , tryToRemoveArg = not path.isUnderAlias
                   , toIgnoredFix = []
                   , path = path
                   , source = source
@@ -801,7 +800,6 @@ getParametersFromPatterns path previousEnd source (Node range node) =
                     [ { name = fieldName
                       , range = fieldRange
                       , kind = Parameter
-                      , tryToRemoveArg = not path.isUnderAlias
                       , toIgnoredFix = [ Fix.replaceRangeBy range "_" ]
                       , path = path
                       , source = source
@@ -831,7 +829,6 @@ getParametersFromPatterns path previousEnd source (Node range node) =
                 [ { name = ""
                   , range = range
                   , kind = TupleWithoutVariables
-                  , tryToRemoveArg = not path.isUnderAlias
                   , toIgnoredFix = [ Fix.replaceRangeBy range "_" ]
                   , path = path
                   , source = source
@@ -888,7 +885,6 @@ getParametersFromRecordPattern path source fields previousEnd acc =
                     { name = fieldName
                     , range = fieldRange
                     , kind = Parameter
-                    , tryToRemoveArg = not path.isUnderAlias
                     , toIgnoredFix = [ Fix.removeRange removeRange ]
                     , path = subPath
                     , source = source
@@ -915,7 +911,6 @@ getParametersFromAsPattern path previousEnd source ((Node patternRange _) as pat
             { name = asName
             , range = asRange
             , kind = Alias
-            , tryToRemoveArg = False
             , toIgnoredFix = [ Fix.removeRange { start = patternRange.end, end = asRange.end } ]
             , path = path
             , source = source
