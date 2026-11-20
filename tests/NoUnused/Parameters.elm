@@ -628,6 +628,26 @@ scopeVisitor { scopeProvider, child, node } context =
             ( [], context )
 
 
+type Usage
+    = Used
+    | Unused
+    | OnlyUsedRecursively
+
+
+figureOutUsage : ScopeProvider -> Scope -> List (Array (Node Expression)) -> Declared -> Usage
+figureOutUsage scopeProvider scope recursiveFunctionCallArguments arg =
+    case referencesToName scopeProvider scope arg.name of
+        [] ->
+            Unused
+
+        (_ :: _) as references ->
+            if isUsedRecursively recursiveFunctionCallArguments arg.path references then
+                OnlyUsedRecursively
+
+            else
+                Used
+
+
 reportFunctionParameter :
     ModuleContext
     -> ScopeProvider
@@ -639,8 +659,11 @@ reportFunctionParameter :
     -> { reportNow : List (Rule.Error {}), reportLater : List ArgumentToReport, functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List CallSite) }
     -> { reportNow : List (Rule.Error {}), reportLater : List ArgumentToReport, functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List CallSite) }
 reportFunctionParameter context scopeProvider scope functionCallArguments recursiveFunctionCallArguments functionName arg acc =
-    case referencesToName scopeProvider scope arg.name of
-        [] ->
+    case figureOutUsage scopeProvider scope recursiveFunctionCallArguments arg of
+        Used ->
+            acc
+
+        Unused ->
             -- Entirely unused
             if arg.tryToRemoveArg then
                 if Dict.member functionName context.exposed then
@@ -701,72 +724,68 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 , functionCallsWithArguments = acc.functionCallsWithArguments
                 }
 
-        (_ :: _) as references ->
-            if isUsedRecursively recursiveFunctionCallArguments arg.path references then
-                -- If variable was used only as a recursive argument
-                if arg.path.hasOnlyOneArgument then
-                    -- If variable is the sole argument
-                    -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
-                    acc
+        OnlyUsedRecursively ->
+            -- If variable was used only as a recursive argument
+            if arg.path.hasOnlyOneArgument then
+                -- If variable is the sole argument
+                -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
+                acc
 
-                else if arg.tryToRemoveArg then
-                    let
-                        xyz : ReportTime
-                        xyz =
-                            let
-                                details : { message : String, details : List String }
-                                details =
-                                    { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
-                                    , details =
-                                        [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
-                                        , "You should either use this parameter somewhere, or remove it at the location I pointed at."
-                                        ]
+            else if arg.tryToRemoveArg then
+                let
+                    xyz : ReportTime
+                    xyz =
+                        let
+                            details : { message : String, details : List String }
+                            details =
+                                { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
+                                , details =
+                                    [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
+                                    , "You should either use this parameter somewhere, or remove it at the location I pointed at."
+                                    ]
+                                }
+                        in
+                        case arg.kind of
+                            Parameter ->
+                                ReportLater
+                                    { functionName = functionName
+                                    , details = details
+                                    , path = arg.path
+                                    , range = arg.range
+                                    , backupWhenFixImpossible = arg.backupWhenFixImpossible
                                     }
-                            in
-                            case arg.kind of
-                                Parameter ->
-                                    ReportLater
-                                        { functionName = functionName
-                                        , details = details
-                                        , path = arg.path
-                                        , range = arg.range
-                                        , backupWhenFixImpossible = arg.backupWhenFixImpossible
-                                        }
 
-                                _ ->
-                                    Rule.error details arg.range
-                                        |> ReportNow
-                    in
-                    case xyz of
-                        ReportNow error ->
-                            { reportNow = error :: acc.reportNow
-                            , reportLater = acc.reportLater
-                            , functionCallsWithArguments = acc.functionCallsWithArguments
-                            }
+                            _ ->
+                                Rule.error details arg.range
+                                    |> ReportNow
+                in
+                case xyz of
+                    ReportNow error ->
+                        { reportNow = error :: acc.reportNow
+                        , reportLater = acc.reportLater
+                        , functionCallsWithArguments = acc.functionCallsWithArguments
+                        }
 
-                        ReportLater error ->
-                            { reportNow = acc.reportNow
-                            , reportLater = error :: acc.reportLater
-                            , functionCallsWithArguments =
-                                Dict.insert
-                                    ( context.currentModuleName, functionName )
-                                    (List.map Tuple.second functionCallArguments)
-                                    acc.functionCallsWithArguments
-                            }
-
-                else
-                    let
-                        error : Rule.Error {}
-                        error =
-                            Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
-                    in
-                    { reportNow = error :: acc.reportNow
-                    , reportLater = acc.reportLater
-                    , functionCallsWithArguments = acc.functionCallsWithArguments
-                    }
+                    ReportLater error ->
+                        { reportNow = acc.reportNow
+                        , reportLater = error :: acc.reportLater
+                        , functionCallsWithArguments =
+                            Dict.insert
+                                ( context.currentModuleName, functionName )
+                                (List.map Tuple.second functionCallArguments)
+                                acc.functionCallsWithArguments
+                        }
 
             else
-                acc
+                let
+                    error : Rule.Error {}
+                    error =
+                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
+                in
+                { reportNow = error :: acc.reportNow
+                , reportLater = acc.reportLater
+                , functionCallsWithArguments = acc.functionCallsWithArguments
+                }
 
 
 referencesToName : ScopeProvider -> Scope -> String -> List Reference
