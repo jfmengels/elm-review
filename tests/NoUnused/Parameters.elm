@@ -466,16 +466,15 @@ finalEvaluation projectContext =
                                 |> Maybe.withDefault []
                     in
                     case
-                        case ParameterPath.fixDeclaration arg.path of
-                            Just edits ->
-                                edits
-                                    |> List.map Fix.removeRange
-                                    |> Rule.editModule key
-                                    |> List.singleton
-                                    |> applyFixesAcrossModules arg callSitesPerFile
-
-                            Nothing ->
-                                Nothing
+                        ParameterPath.fixDeclaration arg.path
+                            |> Maybe.andThen
+                                (\edits ->
+                                    edits
+                                        |> List.map Fix.removeRange
+                                        |> Rule.editModule key
+                                        |> List.singleton
+                                        |> applyFixesAcrossModules arg callSitesPerFile
+                                )
                     of
                         Just edits ->
                             toError edits
