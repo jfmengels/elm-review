@@ -14,7 +14,6 @@ import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern as Pattern exposing (Pattern)
 import Elm.Syntax.Range as Range exposing (Location, Range)
-import Elm.Syntax.Signature exposing (Signature)
 import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation)
 import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Path)
 import Review.Fix as Fix exposing (Fix)
@@ -176,16 +175,6 @@ type alias ModuleContext =
     }
 
 
-type alias CustomScope =
-    { functionName : FunctionName
-    , declared : List Declared
-    , functionsDeclaredInSubScope : Set String
-    , used : Set String
-    , usedRecursively : Set FunctionName
-    , toReport : List ArgumentToReport
-    }
-
-
 type alias FunctionName =
     String
 
@@ -215,14 +204,6 @@ type alias Declared =
     , toIgnoredFix : List Fix
     , backupWhenFixImpossible : BackupWhenFixImpossible
     }
-
-
-type alias LocationsToIgnore =
-    Dict String (List Range)
-
-
-type alias FunctionArgs =
-    Dict Int String
 
 
 type Kind
@@ -329,7 +310,7 @@ fromProjectToModule =
 fromModuleToProject : Rule.ContextCreator ModuleContext ( List (Rule.Error {}), ProjectContext )
 fromModuleToProject =
     Rule.initContextCreator
-        (\moduleName moduleKey isModuleExposed_ { exposed } isFileIgnored isFileFixable moduleContext ->
+        (\moduleName moduleKey isModuleExposed_ isFileIgnored isFileFixable moduleContext ->
             let
                 isModuleExposed : Bool
                 isModuleExposed =
@@ -361,7 +342,6 @@ fromModuleToProject =
         |> Rule.withModuleName
         |> Rule.withModuleKey
         |> Rule.withIsModuleExposed
-        |> Rule.withExposed
         |> Rule.withIsFileIgnored
         |> Rule.withIsFileFixable
 
@@ -433,16 +413,17 @@ finalEvaluation projectContext =
                             Rule.errorForModule key arg.details arg.range
                                 |> Rule.withFixesV2 fixes
                                 |> Just
-
-                        callSitesPerFile : List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite }
-                        callSitesPerFile =
-                            Dict.get ( moduleName, arg.functionName ) projectContext.functionCallsWithArguments
-                                |> Maybe.withDefault []
                     in
                     case
                         ParameterPath.fixDeclaration arg.path
                             |> Maybe.andThen
                                 (\edits ->
+                                    let
+                                        callSitesPerFile : List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite }
+                                        callSitesPerFile =
+                                            Dict.get ( moduleName, arg.functionName ) projectContext.functionCallsWithArguments
+                                                |> Maybe.withDefault []
+                                    in
                                     applyFixesAcrossModules arg
                                         callSitesPerFile
                                         [ Rule.editModule key (List.map Fix.removeRange edits) ]
@@ -492,7 +473,7 @@ applyFixesAcrossModules arg callSitesPerFile fixesSoFar =
 
 
 scopeVisitor : { s | scopeProvider : ScopeProvider, child : Scope, node : Node Expression } -> ModuleContext -> ( List (Rule.Error {}), ModuleContext )
-scopeVisitor { scopeProvider, child, node } context =
+scopeVisitor { scopeProvider, child } context =
     case Scope.origin child of
         ScopeOrigin.Lambda (Node range { args }) ->
             let
@@ -570,7 +551,7 @@ scopeVisitor { scopeProvider, child, node } context =
 
                     { reportNow, reportLater, functionCallsWithArguments } =
                         List.foldl
-                            (\({ name, path } as declaredElement) acc ->
+                            (\declaredElement acc ->
                                 reportFunctionParameter context scopeProvider child functionCallArguments recursiveFunctionCallArguments functionName declaredElement acc
                             )
                             { reportNow = []
@@ -772,26 +753,6 @@ isInside : Location -> Range -> Bool
 isInside target range =
     (Range.compareLocations target range.start /= LT)
         && (Range.compareLocations target range.end /= GT)
-
-
-getArgNamesHelp : List (List Declared) -> Int -> FunctionArgs -> FunctionArgs
-getArgNamesHelp declared index acc =
-    case declared of
-        [] ->
-            acc
-
-        args :: restOfDeclared ->
-            let
-                newAcc : Dict Int String
-                newAcc =
-                    case args of
-                        [ arg ] ->
-                            Dict.insert index arg.name acc
-
-                        _ ->
-                            acc
-            in
-            getArgNamesHelp restOfDeclared (index + 1) newAcc
 
 
 getParametersFromPatterns : ParameterPath.Path -> Location -> Source -> Node Pattern -> List Declared
