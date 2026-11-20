@@ -1047,37 +1047,11 @@ registerFunctionCallReference fnName fnRange arguments context =
                     , functionCallsWithArguments = functionCallsWithArguments
                 }
 
-            Just moduleName ->
-                registerExternalFunctionReference moduleName
-                    fnName
-                    fnRange
-                    arguments
-                    { context | locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls }
+            Just _ ->
+                context
 
             Nothing ->
                 context
-
-    else
-        context
-
-
-registerExternalFunctionReference : ModuleName -> FunctionName -> Range -> List (Node Expression) -> ModuleContext -> ModuleContext
-registerExternalFunctionReference moduleName fnName fnRange arguments context =
-    let
-        key : ( ModuleName, FunctionName )
-        key =
-            ( moduleName, fnName )
-    in
-    if Set.member key context.functionsFromOtherModulesToFix then
-        let
-            functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
-            functionCallsWithArgumentsForOtherModules =
-                insertInDictList
-                    key
-                    { fnNameEnd = fnRange.end, arguments = Array.fromList arguments }
-                    context.functionCallsWithArgumentsForOtherModules
-        in
-        { context | functionCallsWithArgumentsForOtherModules = functionCallsWithArgumentsForOtherModules }
 
     else
         context
