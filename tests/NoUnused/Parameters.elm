@@ -1405,16 +1405,16 @@ extractFunctionCallArguments target parents =
 findExtraArgument : Range -> List (Node Expression) -> Maybe (Node Expression)
 findExtraArgument target rest =
     case rest of
-        (Node _ (Expression.OperatorApplication "<|" _ (Node fnRange _) arg)) :: _ ->
+        (Node _ (Expression.OperatorApplication "<|" _ (Node fnRange _) (Node { end } lastArg))) :: _ ->
             if target == fnRange then
-                Just arg
+                Just (Node { start = fnRange.end, end = end } lastArg)
 
             else
                 Nothing
 
-        (Node _ (Expression.OperatorApplication "|>" _ arg (Node fnRange _))) :: _ ->
+        (Node _ (Expression.OperatorApplication "|>" _ (Node { start } lastArg) (Node fnRange _))) :: _ ->
             if target == fnRange then
-                Just arg
+                Just (Node { start = start, end = fnRange.start } lastArg)
 
             else
                 Nothing
