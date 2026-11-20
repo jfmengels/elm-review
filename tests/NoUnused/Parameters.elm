@@ -286,19 +286,32 @@ fromProjectToModule =
                                                             else
                                                                 Nothing
 
-                                                        Target.LocalBinding _ ->
-                                                            Nothing
-
                                                         Target.ImportBinding importBinding ->
                                                             if ImportBinding.moduleName importBinding == moduleName then
                                                                 Just ref
 
                                                             else
                                                                 Nothing
+
+                                                        Target.LocalBinding _ ->
+                                                            Nothing
                                                 )
                                                 (ScopeProvider.qualifiedReferences scopeProvider moduleName)
+
+                                        functionCallArguments : List CallSite
+                                        functionCallArguments =
+                                            refs
+                                                |> List.map Reference.range
+                                                |> List.map
+                                                    (\refRange ->
+                                                        { fnNameEnd = refRange.end
+                                                        , arguments =
+                                                            findFunctionCallArguments refRange [] topLevelExpressions
+                                                                |> Array.fromList
+                                                        }
+                                                    )
                                     in
-                                    subDict
+                                    Dict.insert ( moduleName, functionName ) functionCallArguments subDict
                                 )
                                 dict
                                 functionsToFix
