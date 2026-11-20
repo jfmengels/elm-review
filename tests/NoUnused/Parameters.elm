@@ -547,11 +547,6 @@ scopeVisitor { scopeProvider, child, node } context =
                     (Node functionNameRange functionName) =
                         declaration.name
 
-                    isFunctionExposed : Bool
-                    isFunctionExposed =
-                        context.moduleIsExposed
-                            && Dict.member functionName context.exposed
-
                     declared : List (List Declared)
                     declared =
                         findDeclared
@@ -596,7 +591,7 @@ scopeVisitor { scopeProvider, child, node } context =
                                         [] ->
                                             -- Entirely unused
                                             if declaredElement.tryToRemoveArg then
-                                                if isFunctionExposed then
+                                                if context.moduleIsExposed && Dict.member functionName context.exposed then
                                                     let
                                                         error : ArgumentToReport
                                                         error =
