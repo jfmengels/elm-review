@@ -724,11 +724,8 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                     , functionCallsWithArguments = acc.functionCallsWithArguments
                     }
 
-            else
-            -- If variable was used only as a recursive argument
-            if
-                arg.path.hasOnlyOneArgument
-            then
+            else if arg.path.hasOnlyOneArgument then
+                -- If variable was used only as a recursive argument
                 -- If variable is the sole argument
                 -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
                 acc
