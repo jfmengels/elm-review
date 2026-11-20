@@ -515,20 +515,38 @@ scopeVisitor { scopeProvider, child, node } context =
                         )
                         Set.empty
                         declared
+
+                newContext : ModuleContext
+                newContext =
+                    { context
+                        | scopes =
+                            NonemptyList.cons
+                                { functionName = "dummy lambda"
+                                , declared = []
+                                , functionsDeclaredInSubScope = Set.empty
+                                , used = used
+                                , usedRecursively = Set.empty
+                                , toReport = []
+                                }
+                                context.scopes
+                    }
+
+                errors : List (Rule.Error {})
+                errors =
+                    List.foldl
+                        (\declaredElement list ->
+                            case referencesToName scopeProvider child declaredElement.name of
+                                [] ->
+                                    Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
+                                        :: list
+
+                                _ :: _ ->
+                                    list
+                        )
+                        []
+                        declared
             in
-            report
-                { context
-                    | scopes =
-                        NonemptyList.cons
-                            { functionName = "dummy lambda"
-                            , declared = declared
-                            , functionsDeclaredInSubScope = Set.empty
-                            , used = used
-                            , usedRecursively = Set.empty
-                            , toReport = []
-                            }
-                            context.scopes
-                }
+            ( errors, newContext )
 
         ScopeOrigin.Function (Node _ f) _ ->
             let
