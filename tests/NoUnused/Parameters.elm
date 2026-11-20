@@ -16,10 +16,8 @@ import Elm.Syntax.Pattern as Pattern exposing (Pattern)
 import Elm.Syntax.Range as Range exposing (Location, Range)
 import Elm.Syntax.Signature exposing (Signature)
 import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation)
-import List.Extra
 import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Path)
 import Review.Fix as Fix exposing (Fix)
-import Review.ModuleNameLookupTable as ModuleNameLookupTable exposing (ModuleNameLookupTable)
 import Review.Resources.Binding as Binding
 import Review.Resources.ImportBinding as ImportBinding
 import Review.Resources.Reference as Reference exposing (Reference)
@@ -143,7 +141,6 @@ rule =
 moduleVisitor : Rule.ModuleRuleSchema schemaState ModuleContext -> Rule.ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } ModuleContext
 moduleVisitor schema =
     schema
-        |> Rule.withExpressionEnterVisitor (\node context -> ( [], expressionEnterVisitor node context ))
         |> Rule.withScopeVisitor scopeVisitor
 
 
@@ -172,13 +169,9 @@ initialContext =
 
 type alias ModuleContext =
     { currentModuleName : ModuleName
-    , lookupTable : ModuleNameLookupTable
     , exposed : Dict String Bool
     , toReportLater : List ArgumentToReport
-    , functionCallsWithArguments : Dict FunctionName (List CallSite)
-    , functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
-    , locationsToIgnoreFunctionCalls : List Location
-    , functionsFromOtherModulesToFix : Set ( ModuleName, FunctionName )
+    , functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List CallSite)
     , topLevelExpressions : List (Node Expression)
     }
 
@@ -246,7 +239,7 @@ type Source
 fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
-        (\currentModuleName lookupTable scopeProvider ast { exposed } projectContext ->
+        (\currentModuleName scopeProvider ast { exposed } projectContext ->
             let
                 topLevelExpressions : List (Node Expression)
                 topLevelExpressions =
@@ -321,24 +314,13 @@ fromProjectToModule =
                         projectContext.toReport
             in
             { currentModuleName = currentModuleName
-            , lookupTable = lookupTable
             , exposed = exposed
             , toReportLater = []
-            , functionCallsWithArguments = Dict.empty
-            , functionCallsWithArgumentsForOtherModules = functionCallsWithArgumentsForOtherModules
-            , locationsToIgnoreFunctionCalls = []
-            , functionsFromOtherModulesToFix =
-                Dict.foldl
-                    (\moduleName { args } set ->
-                        List.foldl (\{ functionName } setAcc -> Set.insert ( moduleName, functionName ) setAcc) set args
-                    )
-                    Set.empty
-                    projectContext.toReport
+            , functionCallsWithArguments = functionCallsWithArgumentsForOtherModules
             , topLevelExpressions = topLevelExpressions
             }
         )
         |> Rule.withModuleName
-        |> Rule.withModuleNameLookupTable
         |> Rule.withScopes
         |> Rule.withFullAst
         |> Rule.withExposed
@@ -355,11 +337,11 @@ fromModuleToProject =
 
                 functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite })
                 functionCallsWithArguments =
-                    Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArgumentsForOtherModules
+                    Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArguments
 
                 { errors, toReport } =
                     List.foldl
-                        (reportErrors isModuleExposed exposed moduleContext.functionCallsWithArguments)
+                        (reportErrors isModuleExposed)
                         { errors = []
                         , toReport = []
                         }
@@ -386,39 +368,31 @@ fromModuleToProject =
 
 reportErrors :
     Bool
-    -> Dict FunctionName v
-    -> Dict FunctionName (List CallSite)
     -> ArgumentToReport
     -> { errors : List (Rule.Error {}), toReport : List ArgumentToReport }
     -> { errors : List (Rule.Error {}), toReport : List ArgumentToReport }
-reportErrors isModuleExposed exposed functionCallsWithArguments arg acc =
-    if Dict.member arg.functionName exposed then
-        if isModuleExposed then
-            let
-                newErrors : List (Rule.Error {})
-                newErrors =
-                    case arg.backupWhenFixImpossible of
-                        ApplyFix edits ->
-                            Rule.errorWithFix arg.details arg.range edits :: acc.errors
+reportErrors isModuleExposed arg acc =
+    if isModuleExposed then
+        let
+            newErrors : List (Rule.Error {})
+            newErrors =
+                case arg.backupWhenFixImpossible of
+                    ApplyFix edits ->
+                        Rule.errorWithFix arg.details arg.range edits :: acc.errors
 
-                        ReportButDontFix ->
-                            Rule.error arg.details arg.range :: acc.errors
+                    ReportButDontFix ->
+                        Rule.error arg.details arg.range :: acc.errors
 
-                        DontReport ->
-                            acc.errors
-            in
-            { errors = newErrors
-            , toReport = acc.toReport
-            }
-
-        else
-            { errors = acc.errors
-            , toReport = arg :: acc.toReport
-            }
+                    DontReport ->
+                        acc.errors
+        in
+        { errors = newErrors
+        , toReport = acc.toReport
+        }
 
     else
-        { errors = List.Extra.maybeCons (reportError functionCallsWithArguments arg) acc.errors
-        , toReport = acc.toReport
+        { errors = acc.errors
+        , toReport = arg :: acc.toReport
         }
 
 
@@ -601,19 +575,15 @@ scopeVisitor { scopeProvider, child, node } context =
                             )
                             { reportNow = []
                             , reportLater = context.toReportLater
-                            , functionCallsWithArguments = context.functionCallsWithArgumentsForOtherModules
+                            , functionCallsWithArguments = context.functionCallsWithArguments
                             }
                             (List.concat declared)
                 in
                 ( reportNow
                 , { currentModuleName = context.currentModuleName
-                  , lookupTable = context.lookupTable
                   , exposed = context.exposed
                   , toReportLater = reportLater
-                  , functionCallsWithArguments = context.functionCallsWithArguments
-                  , functionCallsWithArgumentsForOtherModules = functionCallsWithArguments
-                  , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
-                  , locationsToIgnoreFunctionCalls = context.locationsToIgnoreFunctionCalls
+                  , functionCallsWithArguments = functionCallsWithArguments
                   , topLevelExpressions = context.topLevelExpressions
                   }
                 )
@@ -1009,133 +979,6 @@ isPatternWildCard (Node _ node) =
             False
 
 
-
--- EXPRESSION ENTER VISITOR
-
-
-expressionEnterVisitor : Node Expression -> ModuleContext -> ModuleContext
-expressionEnterVisitor (Node range node) context =
-    case node of
-        Expression.FunctionOrValue _ name ->
-            registerFunctionCallReference name range [] context
-
-        Expression.Application ((Node fnRange (Expression.FunctionOrValue _ fnName)) :: arguments) ->
-            registerFunctionCallReference fnName fnRange arguments context
-
-        Expression.OperatorApplication "|>" _ (Node { start } lastArg) (Node applicationRange (Expression.Application ((Node fnRange (Expression.FunctionOrValue _ fnName)) :: arguments))) ->
-            registerFunctionCallReference
-                fnName
-                fnRange
-                (arguments ++ [ Node { start = start, end = applicationRange.start } lastArg ])
-                context
-
-        Expression.OperatorApplication "|>" _ (Node { start } lastArg) (Node fnRange (Expression.FunctionOrValue _ fnName)) ->
-            registerFunctionCallReference
-                fnName
-                fnRange
-                [ Node { start = start, end = fnRange.start } lastArg ]
-                context
-
-        Expression.OperatorApplication "<|" _ (Node applicationRange (Expression.Application ((Node fnRange (Expression.FunctionOrValue _ fnName)) :: arguments))) (Node { end } lastArg) ->
-            registerFunctionCallReference
-                fnName
-                fnRange
-                (arguments ++ [ Node { start = applicationRange.end, end = end } lastArg ])
-                context
-
-        Expression.OperatorApplication "<|" _ (Node fnRange (Expression.FunctionOrValue _ fnName)) (Node { end } lastArg) ->
-            registerFunctionCallReference
-                fnName
-                fnRange
-                [ Node { start = fnRange.end, end = end } lastArg ]
-                context
-
-        _ ->
-            context
-
-
-registerFunctionCallReference : FunctionName -> Range -> List (Node Expression) -> ModuleContext -> ModuleContext
-registerFunctionCallReference fnName fnRange arguments context =
-    if isVariableOrFunctionName fnName && not (List.member fnRange.start context.locationsToIgnoreFunctionCalls) then
-        case ModuleNameLookupTable.moduleNameAt context.lookupTable fnRange of
-            Just [] ->
-                let
-                    functionCallsWithArguments : Dict FunctionName (List CallSite)
-                    functionCallsWithArguments =
-                        insertInDictList
-                            fnName
-                            { fnNameEnd = fnRange.end, arguments = Array.fromList arguments }
-                            context.functionCallsWithArguments
-                in
-                { context
-                    | locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls
-                    , functionCallsWithArguments = functionCallsWithArguments
-                }
-
-            Just _ ->
-                context
-
-            Nothing ->
-                context
-
-    else
-        context
-
-
-ignoreLocationsForRecursiveArguments : FunctionArgs -> List (Node Expression) -> Int -> LocationsToIgnore -> LocationsToIgnore
-ignoreLocationsForRecursiveArguments fnArgs nodes index acc =
-    case nodes of
-        [] ->
-            acc
-
-        (Node range _) :: rest ->
-            let
-                newAcc : LocationsToIgnore
-                newAcc =
-                    case Dict.get index fnArgs of
-                        Just argName ->
-                            insertInDictList argName range acc
-
-                        Nothing ->
-                            acc
-            in
-            ignoreLocationsForRecursiveArguments fnArgs rest (index + 1) newAcc
-
-
-isVariableOrFunctionName : String -> Bool
-isVariableOrFunctionName name =
-    case name |> String.slice 0 1 |> String.toList |> List.head of
-        Just firstChar ->
-            Char.isLower firstChar
-
-        Nothing ->
-            False
-
-
-reportError : Dict FunctionName (List CallSite) -> ArgumentToReport -> Maybe (Rule.Error {})
-reportError functionCallsWithArguments ({ functionName, details, path, range } as arg) =
-    case
-        ParameterPath.fixDeclaration path
-            |> Maybe.andThen
-                (\edits ->
-                    case Dict.get functionName functionCallsWithArguments of
-                        Nothing ->
-                            Just edits
-
-                        Just callArgumentList ->
-                            addArgumentToRemove path.index (List.reverse path.nesting) callArgumentList edits
-                )
-    of
-        Just edits ->
-            edits
-                |> List.map Fix.removeRange
-                |> Rule.errorWithFix details range
-                |> Just
-
-        Nothing ->
-            reportErrorWithBackup arg
-
-
 reportError2 : List CallSite -> ArgumentToReport -> Maybe (Rule.Error {})
 reportError2 callArgumentList ({ details, path, range } as arg) =
     case
@@ -1220,17 +1063,6 @@ prettyRemovalRange range position callSite =
             range
 
 
-insertInDictList : comparable -> value -> Dict comparable (List value) -> Dict comparable (List value)
-insertInDictList key value dict =
-    let
-        previous : List value
-        previous =
-            Dict.get key dict
-                |> Maybe.withDefault []
-    in
-    Dict.insert key (value :: previous) dict
-
-
 findDeclared : String -> Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List (List Declared)
 findDeclared functionName source previousEnd arguments typeAnnotation =
     findDeclaredHelp
@@ -1254,11 +1086,6 @@ findDeclaredHelp source previousEnd path arguments acc =
                 (ParameterPath.nextArgument path)
                 remainingArguments
                 (getParametersFromPatterns path previousEnd source arg :: acc)
-
-
-type ReportTime
-    = ReportNow (Rule.Error {})
-    | ReportLater ArgumentToReport
 
 
 errorsDetails : Declared -> { message : String, details : List String }
