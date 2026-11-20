@@ -669,7 +669,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
                 acc
 
-            else if usedRecursively && not arg.tryToRemoveArg then
+            else if not arg.tryToRemoveArg then
                 let
                     error : Rule.Error {}
                     error =
@@ -680,18 +680,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 , functionCallsWithArguments = acc.functionCallsWithArguments
                 }
 
-            else if not usedRecursively && not arg.tryToRemoveArg then
-                let
-                    error : Rule.Error {}
-                    error =
-                        Rule.errorWithFix (errorsDetails arg) arg.range arg.toIgnoredFix
-                in
-                { reportNow = error :: acc.reportNow
-                , reportLater = acc.reportLater
-                , functionCallsWithArguments = acc.functionCallsWithArguments
-                }
-
-            else if not usedRecursively && arg.tryToRemoveArg then
+            else if not usedRecursively then
                 if Dict.member functionName context.exposed then
                     let
                         error : ArgumentToReport
