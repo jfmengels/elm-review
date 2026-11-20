@@ -591,7 +591,18 @@ scopeVisitor { scopeProvider, child, node } context =
                                     case referencesToName scopeProvider child name of
                                         [] ->
                                             -- Entirely unused
-                                            reportParameter (errorsDetails declaredElement) functionName declaredElement
+                                            (if declaredElement.tryToRemoveArg then
+                                                ReportLater
+                                                    { functionName = functionName
+                                                    , details = errorsDetails declaredElement
+                                                    , path = declaredElement.path
+                                                    , range = declaredElement.range
+                                                    , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                                    }
+
+                                             else
+                                                ReportNow (Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix)
+                                            )
                                                 |> accumulate acc
 
                                         (_ :: _) as references ->
