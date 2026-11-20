@@ -15,7 +15,6 @@ import Elm.Syntax.Expression as Expression exposing (Expression)
 import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern as Pattern exposing (Pattern)
 import Elm.Syntax.Range exposing (Location, Range)
-import Elm.Syntax.Signature exposing (Signature)
 import Elm.Syntax.TypeAnnotation as TypeAnnotation exposing (TypeAnnotation)
 import List.Extra
 
@@ -39,15 +38,15 @@ type Nesting
     | AliasPattern
 
 
-new : String -> Location -> List (Node Pattern) -> Maybe (Node Signature) -> Path
-new functionName nameLocation arguments signature =
+new : String -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> Path
+new functionName nameLocation arguments typeAnnotation =
     { functionName = functionName
     , index = 0
     , nesting = []
     , isUnderAlias = False
     , nameLocation = nameLocation
     , arguments = arguments
-    , typeAnnotation = Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) signature
+    , typeAnnotation = typeAnnotation
     , hasOnlyOneArgument =
         case arguments of
             [ _ ] ->

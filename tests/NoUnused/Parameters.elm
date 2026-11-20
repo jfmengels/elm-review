@@ -15,6 +15,7 @@ import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern as Pattern exposing (Pattern)
 import Elm.Syntax.Range as Range exposing (Location, Range)
 import Elm.Syntax.Signature exposing (Signature)
+import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation)
 import List.Extra
 import NoUnused.NonemptyList as NonemptyList exposing (Nonempty)
 import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Path)
@@ -490,7 +491,12 @@ declarationEnterVisitor (Node _ node) context =
 
                 declared : List (List Declared)
                 declared =
-                    findDeclared functionName NamedFunction functionNameRange.end declaration.arguments f.signature
+                    findDeclared
+                        functionName
+                        NamedFunction
+                        functionNameRange.end
+                        declaration.arguments
+                        (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
             in
             { lookupTable = context.lookupTable
             , scopes =
@@ -839,7 +845,12 @@ letDeclarationEnterVisitor (Node _ letDeclaration) context =
 
                     declared : List (List Declared)
                     declared =
-                        findDeclared functionName NamedFunction functionNameRange.end declaration.arguments function.signature
+                        findDeclared
+                            functionName
+                            NamedFunction
+                            functionNameRange.end
+                            declaration.arguments
+                            (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) function.signature)
 
                     newScope : Scope
                     newScope =
@@ -1221,12 +1232,12 @@ insertInDictList key value dict =
     Dict.insert key (value :: previous) dict
 
 
-findDeclared : String -> Source -> Location -> List (Node Pattern) -> Maybe (Node Signature) -> List (List Declared)
-findDeclared functionName source previousEnd arguments signature =
+findDeclared : String -> Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List (List Declared)
+findDeclared functionName source previousEnd arguments typeAnnotation =
     findDeclaredHelp
         source
         previousEnd
-        (ParameterPath.new functionName previousEnd arguments signature)
+        (ParameterPath.new functionName previousEnd arguments typeAnnotation)
         arguments
         []
 
