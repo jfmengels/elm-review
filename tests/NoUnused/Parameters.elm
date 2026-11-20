@@ -547,6 +547,11 @@ scopeVisitor { scopeProvider, child, node } context =
                     (Node functionNameRange functionName) =
                         declaration.name
 
+                    isFunctionExposed : Bool
+                    isFunctionExposed =
+                        context.moduleIsExposed
+                            && Dict.member functionName context.exposed
+
                     declared : List (List Declared)
                     declared =
                         findDeclared
@@ -590,19 +595,61 @@ scopeVisitor { scopeProvider, child, node } context =
                                     case referencesToName scopeProvider child name of
                                         [] ->
                                             -- Entirely unused
-                                            (if declaredElement.tryToRemoveArg then
-                                                ReportLater
-                                                    { functionName = functionName
-                                                    , details = errorsDetails declaredElement
-                                                    , path = declaredElement.path
-                                                    , range = declaredElement.range
-                                                    , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                            if declaredElement.tryToRemoveArg then
+                                                if isFunctionExposed then
+                                                    let
+                                                        error : ArgumentToReport
+                                                        error =
+                                                            { functionName = functionName
+                                                            , details = errorsDetails declaredElement
+                                                            , path = declaredElement.path
+                                                            , range = declaredElement.range
+                                                            , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                                            }
+                                                    in
+                                                    { reportLater = error :: acc.reportLater
+                                                    , reportNow = acc.reportNow
                                                     }
 
-                                             else
-                                                ReportNow (Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix)
-                                            )
-                                                |> accumulate acc
+                                                else
+                                                    let
+                                                        callSites : List CallSite
+                                                        callSites =
+                                                            List.map
+                                                                (\( _, calls ) ->
+                                                                    { fnNameEnd = functionNameRange.end, arguments = calls }
+                                                                )
+                                                                functionCallArguments
+
+                                                        maybeError : Maybe (Rule.Error {})
+                                                        maybeError =
+                                                            reportError
+                                                                (Dict.singleton functionName callSites)
+                                                                { functionName = functionName
+                                                                , details = errorsDetails declaredElement
+                                                                , path = declaredElement.path
+                                                                , range = declaredElement.range
+                                                                , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
+                                                                }
+                                                    in
+                                                    case maybeError of
+                                                        Just error ->
+                                                            { reportLater = acc.reportLater
+                                                            , reportNow = error :: acc.reportNow
+                                                            }
+
+                                                        Nothing ->
+                                                            acc
+
+                                            else
+                                                let
+                                                    error : Rule.Error {}
+                                                    error =
+                                                        Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
+                                                in
+                                                { reportLater = acc.reportLater
+                                                , reportNow = error :: acc.reportNow
+                                                }
 
                                         (_ :: _) as references ->
                                             if isUsedRecursively recursiveFunctionCallArguments path references then
