@@ -257,12 +257,16 @@ fromProjectToModule =
                                     Nothing
                         )
                         ast.declarations
+
+                functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
+                functionCallsWithArgumentsForOtherModules =
+                    Dict.empty
             in
             { lookupTable = lookupTable
             , exposed = exposed
             , toReportLater = []
             , functionCallsWithArguments = Dict.empty
-            , functionCallsWithArgumentsForOtherModules = Dict.empty
+            , functionCallsWithArgumentsForOtherModules = functionCallsWithArgumentsForOtherModules
             , locationsToIgnoreFunctionCalls = []
             , functionsFromOtherModulesToFix =
                 Dict.foldl
