@@ -404,15 +404,15 @@ finalEvaluation : ProjectContext -> List (Rule.Error scope)
 finalEvaluation projectContext =
     Dict.foldl
         (\moduleName { key, args } acc ->
+            let
+                toError : ArgumentToReport -> List FixV2 -> Maybe (Rule.Error scope)
+                toError arg fixes =
+                    Rule.errorForModule key arg.details arg.range
+                        |> Rule.withFixesV2 fixes
+                        |> Just
+            in
             List.filterMap
                 (\arg ->
-                    let
-                        toError : List FixV2 -> Maybe (Rule.Error scope)
-                        toError fixes =
-                            Rule.errorForModule key arg.details arg.range
-                                |> Rule.withFixesV2 fixes
-                                |> Just
-                    in
                     case
                         ParameterPath.fixDeclaration arg.path
                             |> Maybe.andThen
@@ -429,18 +429,18 @@ finalEvaluation projectContext =
                                 )
                     of
                         Just edits ->
-                            toError edits
+                            toError arg edits
 
                         Nothing ->
                             case arg.backupWhenFixImpossible of
                                 ReportButDontFix ->
-                                    toError []
+                                    toError arg []
 
                                 DontReport ->
                                     Nothing
 
                                 ApplyFix edits ->
-                                    toError [ Rule.editModule key edits ]
+                                    toError arg [ Rule.editModule key edits ]
                 )
                 args
                 ++ acc
