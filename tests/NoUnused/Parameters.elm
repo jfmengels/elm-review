@@ -243,7 +243,7 @@ type Source
 fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
-        (\lookupTable ast { exposed } projectContext ->
+        (\lookupTable scopeProvider ast { exposed } projectContext ->
             let
                 topLevelExpressions : List (Node Expression)
                 topLevelExpressions =
@@ -279,6 +279,7 @@ fromProjectToModule =
             }
         )
         |> Rule.withModuleNameLookupTable
+        |> Rule.withScopes
         |> Rule.withFullAst
         |> Rule.withExposed
 
