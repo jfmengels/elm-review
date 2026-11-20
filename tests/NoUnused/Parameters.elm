@@ -405,14 +405,13 @@ finalEvaluation projectContext =
     Dict.foldl
         (\moduleName { key, args } acc ->
             let
-                toError : ArgumentToReport -> List FixV2 -> Maybe (Rule.Error scope)
+                toError : ArgumentToReport -> List FixV2 -> Rule.Error scope
                 toError arg fixes =
                     Rule.errorForModule key arg.details arg.range
                         |> Rule.withFixesV2 fixes
-                        |> Just
             in
-            List.filterMap
-                (\arg ->
+            List.foldl
+                (\arg subAcc ->
                     case
                         ParameterPath.fixDeclaration arg.path
                             |> Maybe.andThen
@@ -429,21 +428,21 @@ finalEvaluation projectContext =
                                 )
                     of
                         Just edits ->
-                            toError arg edits
+                            toError arg edits :: subAcc
 
                         Nothing ->
                             case arg.backupWhenFixImpossible of
                                 ReportButDontFix ->
-                                    toError arg []
+                                    toError arg [] :: subAcc
 
                                 DontReport ->
-                                    Nothing
+                                    subAcc
 
                                 ApplyFix edits ->
-                                    toError arg [ Rule.editModule key edits ]
+                                    toError arg [ Rule.editModule key edits ] :: subAcc
                 )
+                acc
                 args
-                ++ acc
         )
         []
         projectContext.toReport
