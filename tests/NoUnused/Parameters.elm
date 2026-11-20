@@ -352,35 +352,21 @@ fromModuleToProject =
                 isModuleExposed : Bool
                 isModuleExposed =
                     Maybe.withDefault False isModuleExposed_
+
+                functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite })
+                functionCallsWithArguments =
+                    Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArgumentsForOtherModules
             in
             if isFileIgnored then
                 ( []
                 , { toReport = Dict.empty
-                  , functionCallsWithArguments =
-                        List.foldl
-                            (\arg functionCallsWithArguments ->
-                                if isModuleExposed || not (Dict.member arg.functionName exposed) then
-                                    functionCallsWithArguments
-
-                                else
-                                    case Dict.get arg.functionName moduleContext.functionCallsWithArguments of
-                                        Just callSites ->
-                                            insertInDictList
-                                                ( moduleName, arg.functionName )
-                                                { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites }
-                                                functionCallsWithArguments
-
-                                        Nothing ->
-                                            functionCallsWithArguments
-                            )
-                            (Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArgumentsForOtherModules)
-                            moduleContext.toReportLater
+                  , functionCallsWithArguments = functionCallsWithArguments
                   }
                 )
 
             else
                 let
-                    { errors, toReport, functionCallsWithArguments } =
+                    { errors, toReport } =
                         List.foldl
                             (\arg acc ->
                                 if Dict.member arg.functionName exposed then
@@ -400,36 +386,20 @@ fromModuleToProject =
                                         in
                                         { errors = newErrors
                                         , toReport = acc.toReport
-                                        , functionCallsWithArguments = acc.functionCallsWithArguments
                                         }
 
                                     else
                                         { errors = acc.errors
                                         , toReport = arg :: acc.toReport
-                                        , functionCallsWithArguments =
-                                            case Dict.get arg.functionName moduleContext.functionCallsWithArguments of
-                                                Just callSites ->
-                                                    insertInDictList
-                                                        ( moduleName, arg.functionName )
-                                                        { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites }
-                                                        acc.functionCallsWithArguments
-
-                                                Nothing ->
-                                                    acc.functionCallsWithArguments
                                         }
 
                                 else
                                     { errors = List.Extra.maybeCons (reportError moduleContext.functionCallsWithArguments arg) acc.errors
                                     , toReport = acc.toReport
-                                    , functionCallsWithArguments = acc.functionCallsWithArguments
                                     }
                             )
                             { errors = []
                             , toReport = []
-                            , functionCallsWithArguments =
-                                Dict.map
-                                    (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ])
-                                    moduleContext.functionCallsWithArgumentsForOtherModules
                             }
                             moduleContext.toReportLater
                 in
@@ -621,7 +591,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             )
                             functionCallArguments
 
-                    { reportLater, reportNow } =
+                    { reportNow, reportLater, functionCallsWithArguments } =
                         List.foldl
                             (\({ name, path } as declaredElement) acc ->
                                 case referencesToName scopeProvider child name of
@@ -639,8 +609,13 @@ scopeVisitor { scopeProvider, child, node } context =
                                                         , backupWhenFixImpossible = declaredElement.backupWhenFixImpossible
                                                         }
                                                 in
-                                                { reportLater = error :: acc.reportLater
-                                                , reportNow = acc.reportNow
+                                                { reportNow = acc.reportNow
+                                                , reportLater = error :: acc.reportLater
+                                                , functionCallsWithArguments =
+                                                    Dict.insert
+                                                        ( context.currentModuleName, functionName )
+                                                        (List.map Tuple.second functionCallArguments)
+                                                        acc.functionCallsWithArguments
                                                 }
 
                                             else
@@ -662,8 +637,9 @@ scopeVisitor { scopeProvider, child, node } context =
                                                 in
                                                 case maybeError of
                                                     Just error ->
-                                                        { reportLater = acc.reportLater
-                                                        , reportNow = error :: acc.reportNow
+                                                        { reportNow = error :: acc.reportNow
+                                                        , reportLater = acc.reportLater
+                                                        , functionCallsWithArguments = acc.functionCallsWithArguments
                                                         }
 
                                                     Nothing ->
@@ -675,8 +651,9 @@ scopeVisitor { scopeProvider, child, node } context =
                                                 error =
                                                     Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
                                             in
-                                            { reportLater = acc.reportLater
-                                            , reportNow = error :: acc.reportNow
+                                            { reportNow = error :: acc.reportNow
+                                            , reportLater = acc.reportLater
+                                            , functionCallsWithArguments = acc.functionCallsWithArguments
                                             }
 
                                     (_ :: _) as references ->
@@ -688,8 +665,22 @@ scopeVisitor { scopeProvider, child, node } context =
                                                 acc
 
                                             else if declaredElement.tryToRemoveArg then
-                                                recursiveParameterError functionName declaredElement
-                                                    |> accumulate acc
+                                                case recursiveParameterError functionName declaredElement of
+                                                    ReportNow error ->
+                                                        { reportNow = error :: acc.reportNow
+                                                        , reportLater = acc.reportLater
+                                                        , functionCallsWithArguments = acc.functionCallsWithArguments
+                                                        }
+
+                                                    ReportLater error ->
+                                                        { reportNow = acc.reportNow
+                                                        , reportLater = error :: acc.reportLater
+                                                        , functionCallsWithArguments =
+                                                            Dict.insert
+                                                                ( context.currentModuleName, functionName )
+                                                                (List.map Tuple.second functionCallArguments)
+                                                                acc.functionCallsWithArguments
+                                                        }
 
                                             else
                                                 let
@@ -697,15 +688,17 @@ scopeVisitor { scopeProvider, child, node } context =
                                                     error =
                                                         Rule.errorWithFix (errorsDetails declaredElement) declaredElement.range declaredElement.toIgnoredFix
                                                 in
-                                                { reportLater = acc.reportLater
-                                                , reportNow = error :: acc.reportNow
+                                                { reportNow = error :: acc.reportNow
+                                                , reportLater = acc.reportLater
+                                                , functionCallsWithArguments = acc.functionCallsWithArguments
                                                 }
 
                                         else
                                             acc
                             )
-                            { reportLater = context.toReportLater
-                            , reportNow = []
+                            { reportNow = []
+                            , reportLater = context.toReportLater
+                            , functionCallsWithArguments = context.functionCallsWithArgumentsForOtherModules
                             }
                             (List.concat declared)
                 in
@@ -715,7 +708,7 @@ scopeVisitor { scopeProvider, child, node } context =
                   , exposed = context.exposed
                   , toReportLater = reportLater
                   , functionCallsWithArguments = context.functionCallsWithArguments
-                  , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
+                  , functionCallsWithArgumentsForOtherModules = functionCallsWithArguments
                   , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
                   , locationsToIgnoreFunctionCalls = context.locationsToIgnoreFunctionCalls
                   , topLevelExpressions = context.topLevelExpressions
@@ -1207,23 +1200,6 @@ prettyRemovalRange range position callSite =
 
         GT ->
             range
-
-
-accumulate :
-    { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
-    -> ReportTime
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
-accumulate { reportLater, reportNow } reportTime =
-    case reportTime of
-        ReportNow error ->
-            { reportLater = reportLater
-            , reportNow = error :: reportNow
-            }
-
-        ReportLater error ->
-            { reportLater = error :: reportLater
-            , reportNow = reportNow
-            }
 
 
 insertInDictList : comparable -> value -> Dict comparable (List value) -> Dict comparable (List value)
