@@ -359,36 +359,7 @@ fromModuleToProject =
 
                 { errors, toReport } =
                     List.foldl
-                        (\arg acc ->
-                            if Dict.member arg.functionName exposed then
-                                if isModuleExposed then
-                                    let
-                                        newErrors : List (Rule.Error {})
-                                        newErrors =
-                                            case arg.backupWhenFixImpossible of
-                                                ApplyFix edits ->
-                                                    Rule.errorWithFix arg.details arg.range edits :: acc.errors
-
-                                                ReportButDontFix ->
-                                                    Rule.error arg.details arg.range :: acc.errors
-
-                                                DontReport ->
-                                                    acc.errors
-                                    in
-                                    { errors = newErrors
-                                    , toReport = acc.toReport
-                                    }
-
-                                else
-                                    { errors = acc.errors
-                                    , toReport = arg :: acc.toReport
-                                    }
-
-                            else
-                                { errors = List.Extra.maybeCons (reportError moduleContext.functionCallsWithArguments arg) acc.errors
-                                , toReport = acc.toReport
-                                }
-                        )
+                        (reportErrors isModuleExposed exposed moduleContext.functionCallsWithArguments)
                         { errors = []
                         , toReport = []
                         }
@@ -411,6 +382,44 @@ fromModuleToProject =
         |> Rule.withExposed
         |> Rule.withIsFileIgnored
         |> Rule.withIsFileFixable
+
+
+reportErrors :
+    Bool
+    -> Dict FunctionName v
+    -> Dict FunctionName (List CallSite)
+    -> ArgumentToReport
+    -> { errors : List (Rule.Error {}), toReport : List ArgumentToReport }
+    -> { errors : List (Rule.Error {}), toReport : List ArgumentToReport }
+reportErrors isModuleExposed exposed functionCallsWithArguments arg acc =
+    if Dict.member arg.functionName exposed then
+        if isModuleExposed then
+            let
+                newErrors : List (Rule.Error {})
+                newErrors =
+                    case arg.backupWhenFixImpossible of
+                        ApplyFix edits ->
+                            Rule.errorWithFix arg.details arg.range edits :: acc.errors
+
+                        ReportButDontFix ->
+                            Rule.error arg.details arg.range :: acc.errors
+
+                        DontReport ->
+                            acc.errors
+            in
+            { errors = newErrors
+            , toReport = acc.toReport
+            }
+
+        else
+            { errors = acc.errors
+            , toReport = arg :: acc.toReport
+            }
+
+    else
+        { errors = List.Extra.maybeCons (reportError functionCallsWithArguments arg) acc.errors
+        , toReport = acc.toReport
+        }
 
 
 foldProjectContexts : ProjectContext -> ProjectContext -> ProjectContext
