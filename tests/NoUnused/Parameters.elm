@@ -614,7 +614,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             }
                             (List.concat declared)
                 in
-                ( []
+                ( reportNow
                 , { lookupTable = context.lookupTable
                   , exposed = context.exposed
                   , scopes =
