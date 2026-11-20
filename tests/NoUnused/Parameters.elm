@@ -469,11 +469,9 @@ finalEvaluation projectContext =
                         ParameterPath.fixDeclaration arg.path
                             |> Maybe.andThen
                                 (\edits ->
-                                    edits
-                                        |> List.map Fix.removeRange
-                                        |> Rule.editModule key
-                                        |> List.singleton
-                                        |> applyFixesAcrossModules arg callSitesPerFile
+                                    applyFixesAcrossModules arg
+                                        callSitesPerFile
+                                        [ Rule.editModule key (List.map Fix.removeRange edits) ]
                                 )
                     of
                         Just edits ->
