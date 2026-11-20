@@ -1141,13 +1141,12 @@ isVariableOrFunctionName name =
             False
 
 
-mergeScopes : CustomScope -> List ArgumentToReport -> Nonempty CustomScope -> Nonempty CustomScope
-mergeScopes subScope toReport scopes =
+mergeScopes : CustomScope -> Nonempty CustomScope -> Nonempty CustomScope
+mergeScopes subScope scopes =
     NonemptyList.mapHead
         (\scope ->
             { scope
-                | toReport = toReport ++ scope.toReport
-                , functionsDeclaredInSubScope = List.foldl (\arg set -> Set.insert arg.path.functionName set) scope.functionsDeclaredInSubScope subScope.declared
+                | functionsDeclaredInSubScope = List.foldl (\arg set -> Set.insert arg.path.functionName set) scope.functionsDeclaredInSubScope subScope.declared
             }
         )
         scopes
@@ -1159,7 +1158,7 @@ report context =
         ( headScope, scopes ) =
             NonemptyList.headAndPop context.scopes
 
-        { reportLater, reportNow } =
+        { reportNow } =
             List.foldl
                 (findErrorsAndVariablesNotPartOfScope headScope)
                 { reportLater = [], reportNow = [] }
@@ -1167,7 +1166,7 @@ report context =
     in
     ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
     , { context
-        | scopes = mergeScopes headScope reportLater scopes
+        | scopes = mergeScopes headScope scopes
         , functionCallsWithArguments = Set.foldl Dict.remove context.functionCallsWithArguments headScope.functionsDeclaredInSubScope
         , recursiveFunctions = Dict.remove headScope.functionName context.recursiveFunctions
       }
