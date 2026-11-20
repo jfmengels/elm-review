@@ -554,13 +554,30 @@ scopeVisitor { scopeProvider, child, node } context =
                             declaration.arguments
                             (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
 
-                    recursiveFunctionCallArguments : List (Array Range)
-                    recursiveFunctionCallArguments =
+                    functionCallArguments : List ( Bool, Array Range )
+                    functionCallArguments =
                         referencesToName scopeProvider child functionName
                             |> List.map Reference.range
-                            |> List.filter (\refRange -> isInside refRange.start (Node.range declaration.expression))
-                            |> List.map (\refRange -> findFunctionCallArguments refRange [] [ declaration.expression ])
-                            |> List.map (List.map Node.range >> Array.fromList)
+                            |> List.map
+                                (\refRange ->
+                                    ( isInside refRange.start (Node.range declaration.expression)
+                                    , findFunctionCallArguments refRange [] [ declaration.expression ]
+                                        |> List.map Node.range
+                                        |> Array.fromList
+                                    )
+                                )
+
+                    recursiveFunctionCallArguments : List (Array Range)
+                    recursiveFunctionCallArguments =
+                        List.filterMap
+                            (\( insideDeclaration, calls ) ->
+                                if insideDeclaration then
+                                    Just calls
+
+                                else
+                                    Nothing
+                            )
+                            functionCallArguments
 
                     { reportLater, reportNow } =
                         List.foldl
