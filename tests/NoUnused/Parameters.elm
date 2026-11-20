@@ -618,8 +618,8 @@ scopeVisitor { scopeProvider, child, node } context =
 
                                                         maybeError : Maybe (Rule.Error {})
                                                         maybeError =
-                                                            reportError
-                                                                (Dict.singleton functionName callSites)
+                                                            reportError2
+                                                                callSites
                                                                 { functionName = functionName
                                                                 , details = errorsDetails declaredElement
                                                                 , path = declaredElement.path
@@ -1211,6 +1211,25 @@ reportError functionCallsWithArguments ({ functionName, details, path, range } a
 
                         Just callArgumentList ->
                             addArgumentToRemove path.index (List.reverse path.nesting) callArgumentList edits
+                )
+    of
+        Just edits ->
+            edits
+                |> List.map Fix.removeRange
+                |> Rule.errorWithFix details range
+                |> Just
+
+        Nothing ->
+            reportErrorWithBackup arg
+
+
+reportError2 : List CallSite -> ArgumentToReport -> Maybe (Rule.Error {})
+reportError2 callArgumentList ({ details, path, range } as arg) =
+    case
+        ParameterPath.fixDeclaration path
+            |> Maybe.andThen
+                (\edits ->
+                    addArgumentToRemove path.index (List.reverse path.nesting) callArgumentList edits
                 )
     of
         Just edits ->
