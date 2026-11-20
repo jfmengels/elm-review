@@ -536,76 +536,76 @@ scopeVisitor { scopeProvider, child, node } context =
 
                 (Node functionNameRange functionName) =
                     declaration.name
-
-                declared : List (List Declared)
-                declared =
-                    findDeclared
-                        functionName
-                        NamedFunction
-                        functionNameRange.end
-                        declaration.arguments
-                        (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
-
-                recursiveFunctionCallArguments : List (Array Range)
-                recursiveFunctionCallArguments =
-                    referencesToName scopeProvider child functionName
-                        |> List.map Reference.range
-                        |> List.filter (\refRange -> isInside refRange.start (Node.range declaration.expression))
-                        |> List.map (\refRange -> findFunctionCallArguments refRange [] [ declaration.expression ])
-                        |> List.map (List.map Node.range >> Array.fromList)
-
-                usage : { used : Set String, usedRecursively : Set String, reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
-                usage =
-                    List.foldl
-                        (\{ name, path } ({ used, usedRecursively, reportLater, reportNow } as acc) ->
-                            if name == "" then
-                                acc
-
-                            else
-                                case referencesToName scopeProvider child name of
-                                    [] ->
-                                        acc
-
-                                    (_ :: _) as references ->
-                                        if isUsedRecursively recursiveFunctionCallArguments path references then
-                                            { used = used
-                                            , usedRecursively = Set.insert name usedRecursively
-                                            , reportLater = reportLater
-                                            , reportNow = reportNow
-                                            }
-
-                                        else
-                                            { used = Set.insert name used
-                                            , usedRecursively = usedRecursively
-                                            , reportLater = reportLater
-                                            , reportNow = reportNow
-                                            }
-                        )
-                        { used = Set.empty
-                        , usedRecursively = Set.empty
-                        , reportLater = []
-                        , reportNow = []
-                        }
-                        (List.concat declared)
             in
             if List.isEmpty declaration.arguments then
-                ( [], { context | locationsToIgnoreFunctionCalls = [] } )
+                ( [], context )
 
             else
+                let
+                    declared : List (List Declared)
+                    declared =
+                        findDeclared
+                            functionName
+                            NamedFunction
+                            functionNameRange.end
+                            declaration.arguments
+                            (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
+
+                    recursiveFunctionCallArguments : List (Array Range)
+                    recursiveFunctionCallArguments =
+                        referencesToName scopeProvider child functionName
+                            |> List.map Reference.range
+                            |> List.filter (\refRange -> isInside refRange.start (Node.range declaration.expression))
+                            |> List.map (\refRange -> findFunctionCallArguments refRange [] [ declaration.expression ])
+                            |> List.map (List.map Node.range >> Array.fromList)
+
+                    { reportLater, reportNow } =
+                        List.foldl
+                            (\({ name, path } as declaredElement) acc ->
+                                if name == "" then
+                                    acc
+
+                                else
+                                    case referencesToName scopeProvider child name of
+                                        [] ->
+                                            -- Entirely unused
+                                            reportParameter (errorsDetails declaredElement) functionName declaredElement
+                                                |> accumulate acc
+
+                                        (_ :: _) as references ->
+                                            if isUsedRecursively recursiveFunctionCallArguments path references then
+                                                -- If variable was used only as a recursive argument
+                                                if declaredElement.path.hasOnlyOneArgument then
+                                                    -- If variable is the sole argument
+                                                    -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
+                                                    acc
+
+                                                else
+                                                    recursiveParameterError functionName declaredElement
+                                                        |> accumulate acc
+
+                                            else
+                                                acc
+                            )
+                            { reportLater = []
+                            , reportNow = []
+                            }
+                            (List.concat declared)
+                in
                 ( []
                 , { lookupTable = context.lookupTable
                   , scopes =
                         NonemptyList.cons
                             { functionName = functionName
-                            , declared = List.concat declared
+                            , declared = []
                             , functionsDeclaredInSubScope = Set.empty
-                            , used = usage.used
-                            , usedRecursively = usage.usedRecursively
-                            , toReport = []
+                            , used = Set.empty
+                            , usedRecursively = Set.empty
+                            , toReport = reportLater
                             , locationsToIgnoreForFunctionCalls = []
                             }
                             context.scopes
-                  , recursiveFunctions = Dict.singleton functionName (getArgNames declared)
+                  , recursiveFunctions = Dict.empty
                   , functionCallsWithArguments = context.functionCallsWithArguments
                   , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
                   , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
@@ -739,11 +739,6 @@ isInside : Location -> Range -> Bool
 isInside target range =
     (Range.compareLocations target range.start /= LT)
         && (Range.compareLocations target range.end /= GT)
-
-
-getArgNames : List (List Declared) -> FunctionArgs
-getArgNames declared =
-    getArgNamesHelp declared 0 Dict.empty
 
 
 getArgNamesHelp : List (List Declared) -> Int -> FunctionArgs -> FunctionArgs
