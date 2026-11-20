@@ -172,6 +172,7 @@ initialContext =
 
 type alias ModuleContext =
     { lookupTable : ModuleNameLookupTable
+    , exposed : Dict String Bool
     , scopes : Nonempty CustomScope
     , recursiveFunctions : Dict FunctionName FunctionArgs
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
@@ -246,8 +247,9 @@ type Source
 fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
-        (\lookupTable ast projectContext ->
+        (\lookupTable ast { exposed } projectContext ->
             { lookupTable = lookupTable
+            , exposed = exposed
             , scopes =
                 NonemptyList.fromElement
                     { functionName = "root"
@@ -284,6 +286,7 @@ fromProjectToModule =
         )
         |> Rule.withModuleNameLookupTable
         |> Rule.withFullAst
+        |> Rule.withExposed
 
 
 fromModuleToProject : Rule.ContextCreator ModuleContext ( List (Rule.Error {}), ProjectContext )
@@ -594,6 +597,7 @@ scopeVisitor { scopeProvider, child, node } context =
                 in
                 ( []
                 , { lookupTable = context.lookupTable
+                  , exposed = context.exposed
                   , scopes =
                         NonemptyList.cons
                             { functionName = functionName
