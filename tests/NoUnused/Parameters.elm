@@ -536,15 +536,15 @@ scopeVisitor { scopeProvider, child, node } context =
                 declaration : Expression.FunctionImplementation
                 declaration =
                     Node.value f.declaration
-
-                (Node functionNameRange functionName) =
-                    declaration.name
             in
             if List.isEmpty declaration.arguments then
                 ( [], context )
 
             else
                 let
+                    (Node functionNameRange functionName) =
+                        declaration.name
+
                     declared : List (List Declared)
                     declared =
                         findDeclared
