@@ -20,8 +20,7 @@ import List.Extra
 
 
 type alias Path =
-    { functionName : String
-    , index : Int
+    { index : Int
     , nesting : List Nesting
     , isUnderAlias : Bool
     , nameLocation : Location
@@ -38,10 +37,9 @@ type Nesting
     | AliasPattern
 
 
-new : String -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> Path
-new functionName nameLocation arguments typeAnnotation =
-    { functionName = functionName
-    , index = 0
+new : Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> Path
+new nameLocation arguments typeAnnotation =
+    { index = 0
     , nesting = []
     , isUnderAlias = False
     , nameLocation = nameLocation
@@ -59,8 +57,7 @@ new functionName nameLocation arguments typeAnnotation =
 
 nextArgument : Path -> Path
 nextArgument path =
-    { functionName = path.functionName
-    , index = path.index + 1
+    { index = path.index + 1
     , nesting = []
     , isUnderAlias = False
     , nameLocation = path.nameLocation
@@ -86,8 +83,7 @@ argumentInTypeAnnotation index (Node _ type_) =
 
 inRecord : String -> Path -> Path
 inRecord fieldName path =
-    { functionName = path.functionName
-    , index = path.index
+    { index = path.index
     , nesting = RecordField fieldName :: path.nesting
     , isUnderAlias = path.isUnderAlias
     , nameLocation = path.nameLocation
@@ -135,8 +131,7 @@ findTupleInTypeAnnotation index fullArgRange previousRange list =
 
 inTuple : Int -> Path -> Path
 inTuple index path =
-    { functionName = path.functionName
-    , index = path.index
+    { index = path.index
     , nesting = TupleField index :: path.nesting
     , isUnderAlias = path.isUnderAlias
     , nameLocation = path.nameLocation
@@ -148,8 +143,7 @@ inTuple index path =
 
 inNamedPattern : Path -> Path
 inNamedPattern path =
-    { functionName = path.functionName
-    , index = path.index
+    { index = path.index
     , nesting = NamedPattern :: path.nesting
     , isUnderAlias = path.isUnderAlias
     , nameLocation = path.nameLocation
@@ -161,8 +155,7 @@ inNamedPattern path =
 
 inAlias : Path -> Path
 inAlias path =
-    { functionName = path.functionName
-    , index = path.index
+    { index = path.index
     , nesting = AliasPattern :: path.nesting
     , isUnderAlias = True
     , nameLocation = path.nameLocation

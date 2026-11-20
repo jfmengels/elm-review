@@ -479,7 +479,7 @@ scopeVisitor { scopeProvider, child } context =
             let
                 declared : List Declared
                 declared =
-                    findDeclared "dummy lambda" Lambda { row = range.start.row, column = range.start.column + 1 } args Nothing
+                    findDeclared Lambda { row = range.start.row, column = range.start.column + 1 } args Nothing
                         |> List.concat
 
                 errors : List (Rule.Error {})
@@ -516,7 +516,6 @@ scopeVisitor { scopeProvider, child } context =
                     declared : List (List Declared)
                     declared =
                         findDeclared
-                            functionName
                             NamedFunction
                             functionNameRange.end
                             declaration.arguments
@@ -1024,12 +1023,12 @@ prettyRemovalRange range position callSite =
             range
 
 
-findDeclared : String -> Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List (List Declared)
-findDeclared functionName source previousEnd arguments typeAnnotation =
+findDeclared : Source -> Location -> List (Node Pattern) -> Maybe (Node TypeAnnotation) -> List (List Declared)
+findDeclared source previousEnd arguments typeAnnotation =
     findDeclaredHelp
         source
         previousEnd
-        (ParameterPath.new functionName previousEnd arguments typeAnnotation)
+        (ParameterPath.new previousEnd arguments typeAnnotation)
         arguments
         []
 
