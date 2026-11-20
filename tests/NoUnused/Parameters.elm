@@ -356,58 +356,54 @@ fromModuleToProject =
                 functionCallsWithArguments : Dict ( ModuleName, FunctionName ) (List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite })
                 functionCallsWithArguments =
                     Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArgumentsForOtherModules
-            in
-            if isFileIgnored then
-                ( []
-                , { toReport = Dict.empty
-                  , functionCallsWithArguments = functionCallsWithArguments
-                  }
-                )
 
-            else
-                let
-                    { errors, toReport } =
-                        List.foldl
-                            (\arg acc ->
-                                if Dict.member arg.functionName exposed then
-                                    if isModuleExposed then
-                                        let
-                                            newErrors : List (Rule.Error {})
-                                            newErrors =
-                                                case arg.backupWhenFixImpossible of
-                                                    ApplyFix edits ->
-                                                        Rule.errorWithFix arg.details arg.range edits :: acc.errors
+                { errors, toReport } =
+                    List.foldl
+                        (\arg acc ->
+                            if Dict.member arg.functionName exposed then
+                                if isModuleExposed then
+                                    let
+                                        newErrors : List (Rule.Error {})
+                                        newErrors =
+                                            case arg.backupWhenFixImpossible of
+                                                ApplyFix edits ->
+                                                    Rule.errorWithFix arg.details arg.range edits :: acc.errors
 
-                                                    ReportButDontFix ->
-                                                        Rule.error arg.details arg.range :: acc.errors
+                                                ReportButDontFix ->
+                                                    Rule.error arg.details arg.range :: acc.errors
 
-                                                    DontReport ->
-                                                        acc.errors
-                                        in
-                                        { errors = newErrors
-                                        , toReport = acc.toReport
-                                        }
-
-                                    else
-                                        { errors = acc.errors
-                                        , toReport = arg :: acc.toReport
-                                        }
-
-                                else
-                                    { errors = List.Extra.maybeCons (reportError moduleContext.functionCallsWithArguments arg) acc.errors
+                                                DontReport ->
+                                                    acc.errors
+                                    in
+                                    { errors = newErrors
                                     , toReport = acc.toReport
                                     }
-                            )
-                            { errors = []
-                            , toReport = []
-                            }
+
+                                else
+                                    { errors = acc.errors
+                                    , toReport = arg :: acc.toReport
+                                    }
+
+                            else
+                                { errors = List.Extra.maybeCons (reportError moduleContext.functionCallsWithArguments arg) acc.errors
+                                , toReport = acc.toReport
+                                }
+                        )
+                        { errors = []
+                        , toReport = []
+                        }
+                        (if isFileIgnored then
+                            []
+
+                         else
                             moduleContext.toReportLater
-                in
-                ( errors
-                , { toReport = Dict.singleton moduleName { key = moduleKey, args = toReport }
-                  , functionCallsWithArguments = functionCallsWithArguments
-                  }
-                )
+                        )
+            in
+            ( errors
+            , { toReport = Dict.singleton moduleName { key = moduleKey, args = toReport }
+              , functionCallsWithArguments = functionCallsWithArguments
+              }
+            )
         )
         |> Rule.withModuleName
         |> Rule.withModuleKey
