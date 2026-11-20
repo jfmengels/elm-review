@@ -563,7 +563,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             |> List.map
                                 (\refRange ->
                                     ( isInside refRange.start (Node.range declaration.expression)
-                                    , findFunctionCallArguments refRange [] [ declaration.expression ]
+                                    , findFunctionCallArguments refRange [] context.topLevelExpressions
                                         |> Array.fromList
                                     )
                                 )
