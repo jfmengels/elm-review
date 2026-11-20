@@ -321,7 +321,7 @@ fromModuleToProject =
                                             functionCallsWithArguments
                             )
                             (Dict.map (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ]) moduleContext.functionCallsWithArgumentsForOtherModules)
-                            (NonemptyList.head moduleContext.scopes).toReport
+                            moduleContext.toReportLater
                   }
                 )
 
@@ -378,7 +378,7 @@ fromModuleToProject =
                                     (\_ callSites -> [ { key = moduleKey, isFileFixable = isFileFixable, callSites = callSites } ])
                                     moduleContext.functionCallsWithArgumentsForOtherModules
                             }
-                            (NonemptyList.head moduleContext.scopes).toReport
+                            moduleContext.toReportLater
                 in
                 ( errors
                 , { toReport = Dict.singleton moduleName { key = moduleKey, args = toReport }
@@ -675,7 +675,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             , functionsDeclaredInSubScope = Set.empty
                             , used = Set.empty
                             , usedRecursively = Set.empty
-                            , toReport = reportLater
+                            , toReport = []
                             , locationsToIgnoreForFunctionCalls = []
                             }
                             context.scopes
