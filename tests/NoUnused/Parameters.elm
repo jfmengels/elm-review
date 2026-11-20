@@ -171,7 +171,8 @@ initialContext =
 
 
 type alias ModuleContext =
-    { lookupTable : ModuleNameLookupTable
+    { currentModuleName : ModuleName
+    , lookupTable : ModuleNameLookupTable
     , exposed : Dict String Bool
     , toReportLater : List ArgumentToReport
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
@@ -245,7 +246,7 @@ type Source
 fromProjectToModule : Rule.ContextCreator ProjectContext ModuleContext
 fromProjectToModule =
     Rule.initContextCreator
-        (\lookupTable scopeProvider ast { exposed } projectContext ->
+        (\currentModuleName lookupTable scopeProvider ast { exposed } projectContext ->
             let
                 topLevelExpressions : List (Node Expression)
                 topLevelExpressions =
@@ -319,7 +320,8 @@ fromProjectToModule =
                         Dict.empty
                         projectContext.toReport
             in
-            { lookupTable = lookupTable
+            { currentModuleName = currentModuleName
+            , lookupTable = lookupTable
             , exposed = exposed
             , toReportLater = []
             , functionCallsWithArguments = Dict.empty
@@ -335,6 +337,7 @@ fromProjectToModule =
             , topLevelExpressions = topLevelExpressions
             }
         )
+        |> Rule.withModuleName
         |> Rule.withModuleNameLookupTable
         |> Rule.withScopes
         |> Rule.withFullAst
@@ -707,7 +710,8 @@ scopeVisitor { scopeProvider, child, node } context =
                             (List.concat declared)
                 in
                 ( reportNow
-                , { lookupTable = context.lookupTable
+                , { currentModuleName = context.currentModuleName
+                  , lookupTable = context.lookupTable
                   , exposed = context.exposed
                   , toReportLater = reportLater
                   , functionCallsWithArguments = context.functionCallsWithArguments
