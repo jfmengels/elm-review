@@ -567,33 +567,7 @@ scopeVisitor { scopeProvider, child, node } context =
                                         acc
 
                                     (_ :: _) as references ->
-                                        let
-                                            -- TODO Optimize computation
-                                            locationsToIgnoreForRecursiveArguments : Maybe (List Range)
-                                            locationsToIgnoreForRecursiveArguments =
-                                                recursiveFunctionCallArguments
-                                                    |> List.map (Array.get path.index)
-                                                    |> onlyJusts
-
-                                            isUsedRecursively : Bool
-                                            isUsedRecursively =
-                                                case locationsToIgnoreForRecursiveArguments of
-                                                    Nothing ->
-                                                        False
-
-                                                    Just locationsToIgnore ->
-                                                        List.all
-                                                            (\ref ->
-                                                                let
-                                                                    refRange : Range
-                                                                    refRange =
-                                                                        Reference.range ref
-                                                                in
-                                                                List.any (\loc -> isInside refRange.start loc) locationsToIgnore
-                                                            )
-                                                            references
-                                        in
-                                        if isUsedRecursively then
+                                        if isUsedRecursively recursiveFunctionCallArguments path references then
                                             { used = used
                                             , usedRecursively = Set.insert name usedRecursively
                                             , reportLater = reportLater
@@ -714,6 +688,33 @@ referencesToName scopeProvider scope name =
 
         Nothing ->
             []
+
+
+isUsedRecursively : List (Array Range) -> Path -> List Reference -> Bool
+isUsedRecursively recursiveFunctionCallArguments path references =
+    let
+        -- TODO Optimize computation
+        locationsToIgnoreForRecursiveArguments : Maybe (List Range)
+        locationsToIgnoreForRecursiveArguments =
+            recursiveFunctionCallArguments
+                |> List.map (Array.get path.index)
+                |> onlyJusts
+    in
+    case locationsToIgnoreForRecursiveArguments of
+        Nothing ->
+            False
+
+        Just locationsToIgnore ->
+            List.all
+                (\ref ->
+                    let
+                        refRange : Range
+                        refRange =
+                            Reference.range ref
+                    in
+                    List.any (\loc -> isInside refRange.start loc) locationsToIgnore
+                )
+                references
 
 
 onlyJusts : List (Maybe a) -> Maybe (List a)
