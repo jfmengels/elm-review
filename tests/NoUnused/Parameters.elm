@@ -1397,7 +1397,20 @@ extractFunctionCallArguments target parents =
                     else
                         []
 
-                -- TODO Also check for FunctionOrValue with things above
+                Expression.OperatorApplication "<|" _ (Node fnRange _) (Node { end } lastArg) ->
+                    if target == fnRange then
+                        [ Node { start = fnRange.end, end = end } lastArg ]
+
+                    else
+                        []
+
+                Expression.OperatorApplication "|>" _ (Node { start } lastArg) (Node fnRange _) ->
+                    if target == fnRange then
+                        [ Node { start = start, end = fnRange.start } lastArg ]
+
+                    else
+                        []
+
                 _ ->
                     []
 
