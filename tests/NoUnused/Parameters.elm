@@ -21,10 +21,12 @@ import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Pat
 import Review.Fix as Fix exposing (Fix)
 import Review.ModuleNameLookupTable as ModuleNameLookupTable exposing (ModuleNameLookupTable)
 import Review.Resources.Binding as Binding
+import Review.Resources.ImportBinding as ImportBinding
 import Review.Resources.Reference as Reference exposing (Reference)
 import Review.Resources.Scope as Scope exposing (Scope)
 import Review.Resources.ScopeOrigin as ScopeOrigin
 import Review.Resources.ScopeProvider as ScopeProvider exposing (ScopeProvider)
+import Review.Resources.Target as Target
 import Review.Rule as Rule exposing (FixV2, ModuleKey, Rule)
 import Set exposing (Set)
 
@@ -260,7 +262,49 @@ fromProjectToModule =
 
                 functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
                 functionCallsWithArgumentsForOtherModules =
-                    Dict.empty
+                    Dict.foldl
+                        (\moduleName { args } dict ->
+                            let
+                                functionsToFix : Set FunctionName
+                                functionsToFix =
+                                    List.foldl (\{ functionName } setAcc -> Set.insert functionName setAcc) Set.empty args
+                            in
+                            Set.foldl
+                                (\functionName subDict ->
+                                    let
+                                        refs : List Reference
+                                        refs =
+                                            List.filterMap
+                                                (\ref ->
+                                                    -- TODO We don't make a difference between values and types here.
+                                                    -- TODO Need to exposed realm, or create a helper function in the API
+                                                    case Reference.target ref of
+                                                        Target.QualifiedReference target ->
+                                                            if target.name == functionName then
+                                                                Just ref
+
+                                                            else
+                                                                Nothing
+
+                                                        Target.LocalBinding _ ->
+                                                            Nothing
+
+                                                        Target.ImportBinding importBinding ->
+                                                            if ImportBinding.moduleName importBinding == moduleName then
+                                                                Just ref
+
+                                                            else
+                                                                Nothing
+                                                )
+                                                (ScopeProvider.qualifiedReferences scopeProvider moduleName)
+                                    in
+                                    subDict
+                                )
+                                dict
+                                functionsToFix
+                        )
+                        Dict.empty
+                        projectContext.toReport
             in
             { lookupTable = lookupTable
             , exposed = exposed
