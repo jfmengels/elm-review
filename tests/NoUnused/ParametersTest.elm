@@ -1917,6 +1917,24 @@ collect list ( xs, ys ) =
 """
                 |> Review.Test.run rule
                 |> Review.Test.expectNoErrors
+    , test "should not report destructured alias that are only directly referenced in recursion" <|
+        \() ->
+            """module A exposing (collect)
+collect list (( xs, ys ) as acc) =
+    case list of
+        element :: rest ->
+            case element of
+                X ->
+                    collect rest acc
+
+                B ->
+                    collect rest ( xs, ys + 1 )
+
+        [] ->
+            ( xs, ys )
+"""
+                |> Review.Test.run rule
+                |> Review.Test.expectNoErrors
     , test "should not report recursive parameter when it's the only argument, as it leads to a compiler error" <|
         \() ->
             """module A exposing (crash)
