@@ -556,7 +556,7 @@ scopeVisitor { scopeProvider, child, node } context =
                             declaration.arguments
                             (Maybe.map (\(Node _ { typeAnnotation }) -> typeAnnotation) f.signature)
 
-                    functionCallArguments : List ( Bool, Array Range )
+                    functionCallArguments : List ( Bool, Array (Node Expression) )
                     functionCallArguments =
                         referencesToName scopeProvider child functionName
                             |> List.map Reference.range
@@ -564,12 +564,11 @@ scopeVisitor { scopeProvider, child, node } context =
                                 (\refRange ->
                                     ( isInside refRange.start (Node.range declaration.expression)
                                     , findFunctionCallArguments refRange [] [ declaration.expression ]
-                                        |> List.map Node.range
                                         |> Array.fromList
                                     )
                                 )
 
-                    recursiveFunctionCallArguments : List (Array Range)
+                    recursiveFunctionCallArguments : List (Array (Node Expression))
                     recursiveFunctionCallArguments =
                         List.filterMap
                             (\( insideDeclaration, calls ) ->
@@ -725,11 +724,11 @@ referencesToName scopeProvider scope name =
             []
 
 
-isUsedRecursively : List (Array Range) -> Path -> List Reference -> Bool
+isUsedRecursively : List (Array (Node Expression)) -> Path -> List Reference -> Bool
 isUsedRecursively recursiveFunctionCallArguments path references =
     let
         -- TODO Optimize computation
-        locationsToIgnoreForRecursiveArguments : Maybe (List Range)
+        locationsToIgnoreForRecursiveArguments : Maybe (List (Node Expression))
         locationsToIgnoreForRecursiveArguments =
             recursiveFunctionCallArguments
                 |> List.map (Array.get path.index)
@@ -747,7 +746,7 @@ isUsedRecursively recursiveFunctionCallArguments path references =
                         refRange =
                             Reference.range ref
                     in
-                    List.any (\loc -> isInside refRange.start loc) locationsToIgnore
+                    List.any (\(Node range _) -> isInside refRange.start range) locationsToIgnore
                 )
                 references
 
