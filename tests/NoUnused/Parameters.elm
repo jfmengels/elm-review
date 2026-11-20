@@ -594,7 +594,7 @@ scopeVisitor { scopeProvider, child, node } context =
                                         [] ->
                                             -- Entirely unused
                                             if declaredElement.tryToRemoveArg then
-                                                if context.moduleIsExposed && Dict.member functionName context.exposed then
+                                                if Dict.member functionName context.exposed then
                                                     let
                                                         error : ArgumentToReport
                                                         error =
