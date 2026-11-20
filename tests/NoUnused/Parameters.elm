@@ -174,7 +174,6 @@ type alias ModuleContext =
     { lookupTable : ModuleNameLookupTable
     , scopes : Nonempty CustomScope
     , recursiveFunctions : Dict FunctionName FunctionArgs
-    , locationsToIgnoreForRecursiveArguments : LocationsToIgnore
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
     , functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
     , locationsToIgnoreFunctionCalls : List Location
@@ -260,7 +259,6 @@ fromProjectToModule =
                     , locationsToIgnoreForFunctionCalls = []
                     }
             , recursiveFunctions = Dict.empty
-            , locationsToIgnoreForRecursiveArguments = Dict.empty
             , functionCallsWithArguments = Dict.empty
             , functionCallsWithArgumentsForOtherModules = Dict.empty
             , locationsToIgnoreFunctionCalls = []
@@ -626,7 +624,6 @@ scopeVisitor { scopeProvider, child, node } context =
                             }
                             context.scopes
                   , recursiveFunctions = Dict.singleton functionName (getArgNames declared)
-                  , locationsToIgnoreForRecursiveArguments = Dict.empty
                   , functionCallsWithArguments = context.functionCallsWithArguments
                   , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
                   , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
@@ -996,15 +993,6 @@ registerFunctionCallReference fnName fnRange arguments context =
         case ModuleNameLookupTable.moduleNameAt context.lookupTable fnRange of
             Just [] ->
                 let
-                    locationsToIgnoreForRecursiveArguments : LocationsToIgnore
-                    locationsToIgnoreForRecursiveArguments =
-                        case Dict.get fnName context.recursiveFunctions of
-                            Just fnArgs ->
-                                ignoreLocationsForRecursiveArguments fnArgs arguments 0 context.locationsToIgnoreForRecursiveArguments
-
-                            Nothing ->
-                                context.locationsToIgnoreForRecursiveArguments
-
                     functionCallsWithArguments : Dict FunctionName (List CallSite)
                     functionCallsWithArguments =
                         insertInDictList
@@ -1013,8 +1001,7 @@ registerFunctionCallReference fnName fnRange arguments context =
                             context.functionCallsWithArguments
                 in
                 { context
-                    | locationsToIgnoreForRecursiveArguments = locationsToIgnoreForRecursiveArguments
-                    , locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls
+                    | locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls
                     , functionCallsWithArguments = functionCallsWithArguments
                 }
 
