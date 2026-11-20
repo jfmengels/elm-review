@@ -459,22 +459,23 @@ finalEvaluation projectContext =
                             Rule.errorForModule key arg.details arg.range
                                 |> Rule.withFixesV2 fixes
                                 |> Just
+
+                        callSitesPerFile : List { key : ModuleKey, isFileFixable : Bool, callSites : List CallSite }
+                        callSitesPerFile =
+                            Dict.get ( moduleName, arg.functionName ) projectContext.functionCallsWithArguments
+                                |> Maybe.withDefault []
                     in
                     case
-                        Dict.get ( moduleName, arg.functionName ) projectContext.functionCallsWithArguments
-                            |> Maybe.withDefault []
-                            |> (\callSitesPerFile ->
-                                    case ParameterPath.fixDeclaration arg.path of
-                                        Just edits ->
-                                            edits
-                                                |> List.map Fix.removeRange
-                                                |> Rule.editModule key
-                                                |> List.singleton
-                                                |> applyFixesAcrossModules arg callSitesPerFile
+                        case ParameterPath.fixDeclaration arg.path of
+                            Just edits ->
+                                edits
+                                    |> List.map Fix.removeRange
+                                    |> Rule.editModule key
+                                    |> List.singleton
+                                    |> applyFixesAcrossModules arg callSitesPerFile
 
-                                        Nothing ->
-                                            Nothing
-                               )
+                            Nothing ->
+                                Nothing
                     of
                         Just edits ->
                             toError edits
