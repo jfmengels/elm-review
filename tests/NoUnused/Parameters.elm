@@ -17,7 +17,6 @@ import Elm.Syntax.Range as Range exposing (Location, Range)
 import Elm.Syntax.Signature exposing (Signature)
 import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation)
 import List.Extra
-import NoUnused.NonemptyList as NonemptyList exposing (Nonempty)
 import NoUnused.Parameters.ParameterPath as ParameterPath exposing (Nesting, Path)
 import Review.Fix as Fix exposing (Fix)
 import Review.ModuleNameLookupTable as ModuleNameLookupTable exposing (ModuleNameLookupTable)
@@ -144,7 +143,6 @@ moduleVisitor schema =
     schema
         |> Rule.withExpressionEnterVisitor (\node context -> ( [], expressionEnterVisitor node context ))
         |> Rule.withScopeVisitor scopeVisitor
-        |> Rule.withScopeExitVisitor scopeExitVisitor
 
 
 
@@ -173,7 +171,6 @@ initialContext =
 type alias ModuleContext =
     { lookupTable : ModuleNameLookupTable
     , exposed : Dict String Bool
-    , scopes : Nonempty CustomScope
     , toReportLater : List ArgumentToReport
     , recursiveFunctions : Dict FunctionName FunctionArgs
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
@@ -250,15 +247,6 @@ fromProjectToModule =
         (\lookupTable ast { exposed } projectContext ->
             { lookupTable = lookupTable
             , exposed = exposed
-            , scopes =
-                NonemptyList.fromElement
-                    { functionName = "root"
-                    , declared = []
-                    , functionsDeclaredInSubScope = Set.empty
-                    , used = Set.empty
-                    , usedRecursively = Set.empty
-                    , toReport = []
-                    }
             , toReportLater = []
             , recursiveFunctions = Dict.empty
             , functionCallsWithArguments = Dict.empty
@@ -499,38 +487,6 @@ scopeVisitor { scopeProvider, child, node } context =
                     findDeclared "dummy lambda" Lambda { row = range.start.row, column = range.start.column + 1 } args Nothing
                         |> List.concat
 
-                isUsed : String -> Bool
-                isUsed =
-                    isUsedPredicate scopeProvider child
-
-                used : Set String
-                used =
-                    List.foldl
-                        (\d set ->
-                            if d.name /= "" && isUsed d.name then
-                                Set.insert d.name set
-
-                            else
-                                set
-                        )
-                        Set.empty
-                        declared
-
-                newContext : ModuleContext
-                newContext =
-                    { context
-                        | scopes =
-                            NonemptyList.cons
-                                { functionName = "dummy lambda"
-                                , declared = []
-                                , functionsDeclaredInSubScope = Set.empty
-                                , used = used
-                                , usedRecursively = Set.empty
-                                , toReport = []
-                                }
-                                context.scopes
-                    }
-
                 errors : List (Rule.Error {})
                 errors =
                     List.foldl
@@ -546,7 +502,7 @@ scopeVisitor { scopeProvider, child, node } context =
                         []
                         declared
             in
-            ( errors, newContext )
+            ( errors, context )
 
         ScopeOrigin.Function (Node _ f) _ ->
             let
@@ -679,16 +635,6 @@ scopeVisitor { scopeProvider, child, node } context =
                 ( reportNow
                 , { lookupTable = context.lookupTable
                   , exposed = context.exposed
-                  , scopes =
-                        NonemptyList.cons
-                            { functionName = functionName
-                            , declared = []
-                            , functionsDeclaredInSubScope = Set.empty
-                            , used = Set.empty
-                            , usedRecursively = Set.empty
-                            , toReport = []
-                            }
-                            context.scopes
                   , toReportLater = reportLater
                   , recursiveFunctions = Dict.empty
                   , functionCallsWithArguments = context.functionCallsWithArguments
@@ -700,68 +646,13 @@ scopeVisitor { scopeProvider, child, node } context =
                 )
 
         ScopeOrigin.LetBlock _ ->
-            ( []
-            , { context
-                | scopes =
-                    NonemptyList.cons
-                        { functionName = "$"
-                        , declared = []
-                        , functionsDeclaredInSubScope = Set.empty
-                        , used = Set.empty
-                        , usedRecursively = Set.empty
-                        , toReport = []
-                        }
-                        context.scopes
-              }
-            )
+            ( [], context )
 
         ScopeOrigin.CaseBranch _ ->
             ( [], context )
 
         ScopeOrigin.TopLevel ->
             ( [], context )
-
-
-scopeExitVisitor : { s | scopeProvider : ScopeProvider, child : Scope, node : Node Expression } -> ModuleContext -> ( List (Rule.Error {}), ModuleContext )
-scopeExitVisitor { scopeProvider, child, node } context =
-    case Scope.origin child of
-        ScopeOrigin.Lambda _ ->
-            ( [], context )
-
-        ScopeOrigin.Function _ ScopeOrigin.TopLevelFunction ->
-            report context
-
-        ScopeOrigin.Function (Node _ { declaration }) ScopeOrigin.LetFunction ->
-            if List.isEmpty (Node.value declaration).arguments then
-                ( [], context )
-
-            else
-                report context
-
-        ScopeOrigin.LetBlock _ ->
-            report context
-
-        ScopeOrigin.CaseBranch _ ->
-            ( [], context )
-
-        ScopeOrigin.TopLevel ->
-            ( [], context )
-
-
-isUsedPredicate : ScopeProvider -> Scope -> String -> Bool
-isUsedPredicate scopeProvider scope =
-    \name ->
-        case Scope.valueBinding scope name of
-            Just binding ->
-                case ScopeProvider.valueReferences scopeProvider (Binding.id binding) of
-                    [] ->
-                        False
-
-                    _ :: _ ->
-                        True
-
-            Nothing ->
-                True
 
 
 referencesToName : ScopeProvider -> Scope -> String -> List Reference
@@ -1159,49 +1050,6 @@ isVariableOrFunctionName name =
             False
 
 
-mergeScopes : CustomScope -> Nonempty CustomScope -> Nonempty CustomScope
-mergeScopes subScope scopes =
-    NonemptyList.mapHead
-        (\scope ->
-            { scope
-                | functionsDeclaredInSubScope = List.foldl (\arg set -> Set.insert arg.path.functionName set) scope.functionsDeclaredInSubScope subScope.declared
-            }
-        )
-        scopes
-
-
-report : ModuleContext -> ( List (Rule.Error {}), ModuleContext )
-report context =
-    let
-        ( headScope, scopes ) =
-            NonemptyList.headAndPop context.scopes
-
-        { reportNow } =
-            List.foldl
-                (findErrorsAndVariablesNotPartOfScope headScope)
-                { reportLater = [], reportNow = [] }
-                headScope.declared
-    in
-    ( reportErrors context.functionCallsWithArguments headScope.toReport reportNow
-    , context
-    )
-
-
-reportErrors : Dict FunctionName (List CallSite) -> List ArgumentToReport -> List (Rule.Error {}) -> List (Rule.Error {})
-reportErrors functionCallsWithArguments toReport initialErrors =
-    List.foldl
-        (\arg errorAcc ->
-            case reportError functionCallsWithArguments arg of
-                Just error ->
-                    error :: errorAcc
-
-                Nothing ->
-                    errorAcc
-        )
-        initialErrors
-        toReport
-
-
 reportError : Dict FunctionName (List CallSite) -> ArgumentToReport -> Maybe (Rule.Error {})
 reportError functionCallsWithArguments ({ functionName, details, path, range } as arg) =
     case
@@ -1308,39 +1156,6 @@ prettyRemovalRange range position callSite =
 
         GT ->
             range
-
-
-findErrorsAndVariablesNotPartOfScope :
-    CustomScope
-    -> Declared
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
-    -> { reportLater : List ArgumentToReport, reportNow : List (Rule.Error {}) }
-findErrorsAndVariablesNotPartOfScope scope declared ({ reportLater, reportNow } as acc) =
-    if Set.member declared.name scope.usedRecursively then
-        -- If variable was used as a recursive argument
-        if Set.member declared.name scope.used then
-            -- If variable was used somewhere else as well
-            acc
-
-        else
-        -- If variable was used ONLY as a recursive argument
-        if
-            declared.path.hasOnlyOneArgument
-        then
-            acc
-
-        else
-            recursiveParameterError scope.functionName declared
-                |> accumulate acc
-
-    else if Set.member declared.name scope.used then
-        { reportLater = reportLater
-        , reportNow = reportNow
-        }
-
-    else
-        reportParameter (errorsDetails declared) scope.functionName declared
-            |> accumulate acc
 
 
 accumulate :
