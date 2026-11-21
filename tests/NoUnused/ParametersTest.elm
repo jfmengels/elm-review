@@ -76,7 +76,43 @@ foo one three =
 b = foo 1 3
 """
                     ]
-    , test "should report unused arguments and fix in call sites in other modules" <|
+    , test "should report unused arguments and fix in call sites in other modules (qualified import)" <|
+        \() ->
+            [ """module A exposing (foo, a)
+a = foo 1 2
+foo : Int -> String -> String
+foo one two =
+    two
+"""
+            , """module B exposing (a)
+import A exposing (foo)
+b = foo 1 2
+"""
+            ]
+                |> Review.Test.runOnModules rule
+                |> Review.Test.ignoredFilesImpactResults
+                |> Review.Test.expect
+                    [ Review.Test.moduleErrors "A"
+                        [ Review.Test.error
+                            { message = "Parameter `one` is not used"
+                            , details = details
+                            , under = "one"
+                            }
+                            |> Review.Test.shouldFixFiles
+                                [ ( "A", """module A exposing (foo, a)
+a = foo 2
+foo : String -> String
+foo two =
+    two
+""" )
+                                , ( "B", """module B exposing (a)
+import A exposing (foo)
+b = foo 2
+""" )
+                                ]
+                        ]
+                    ]
+    , test "should report unused arguments and fix in call sites in other modules (unqualified import)" <|
         \() ->
             [ """module A exposing (foo, a)
 a = foo 1 2

@@ -270,7 +270,7 @@ fromProjectToModule =
                                                         Target.LocalBinding _ ->
                                                             Nothing
                                                 )
-                                                (ScopeProvider.qualifiedReferences scopeProvider moduleName)
+                                                (ScopeProvider.moduleReferences scopeProvider moduleName)
 
                                         functionCallArguments : List CallSite
                                         functionCallArguments =
