@@ -590,7 +590,7 @@ figureOutUsage scopeProvider scope recursiveFunctionCallArguments arg =
             if
                 not arg.path.isUnderAlias
                     && (arg.kind /= Alias)
-                    && isUsedRecursively recursiveFunctionCallArguments arg.path references
+                    && isUsedOnlyRecursively recursiveFunctionCallArguments arg.path references
             then
                 Unused True
 
@@ -706,15 +706,9 @@ referencesToName scopeProvider scope name =
             []
 
 
-isUsedRecursively : List (Array (Node Expression)) -> Path -> List Reference -> Bool
-isUsedRecursively recursiveFunctionCallArguments path references =
-    let
-        -- TODO Optimize computation
-        locationsToIgnoreForRecursiveArguments : Maybe (List Range)
-        locationsToIgnoreForRecursiveArguments =
-            onlyJusts (List.map (Array.get path.index) recursiveFunctionCallArguments) []
-    in
-    case locationsToIgnoreForRecursiveArguments of
+isUsedOnlyRecursively : List (Array (Node Expression)) -> Path -> List Reference -> Bool
+isUsedOnlyRecursively recursiveFunctionCallArguments path references =
+    case rangesAtIndex path.index recursiveFunctionCallArguments [] of
         Nothing ->
             False
 
@@ -722,26 +716,28 @@ isUsedRecursively recursiveFunctionCallArguments path references =
             List.all
                 (\ref ->
                     let
-                        refRange : Range
-                        refRange =
-                            Reference.range ref
+                        start : Location
+                        start =
+                            (Reference.range ref).start
                     in
-                    List.any (\range -> isInside refRange.start range) locationsToIgnore
+                    List.any (\range -> isInside start range) locationsToIgnore
                 )
                 references
 
 
-onlyJusts : List (Maybe (Node Expression)) -> List Range -> Maybe (List Range)
-onlyJusts list acc =
+rangesAtIndex : Int -> List (Array (Node Expression)) -> List Range -> Maybe (List Range)
+rangesAtIndex index list acc =
     case list of
         [] ->
             Just acc
 
-        (Just (Node range _)) :: rest ->
-            onlyJusts rest (range :: acc)
+        array :: rest ->
+            case Array.get index array of
+                Just (Node range _) ->
+                    rangesAtIndex index rest (range :: acc)
 
-        Nothing :: _ ->
-            Nothing
+                Nothing ->
+                    Nothing
 
 
 isInside : Location -> Range -> Bool
