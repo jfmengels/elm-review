@@ -1037,17 +1037,10 @@ collectDeclared letBlock node =
                     Node.value letFunction.declaration
             in
             if List.isEmpty declaration.arguments then
-                let
-                    range : Range
-                    range =
-                        { start = (Node.range node).start
-                        , end = (Node.range declaration.expression).end
-                        }
-                in
                 { names = [ Node.value declaration.name ]
                 , introducedVariables = introducedVariablesForNestedLetExpression declaration.expression
                 , reportRange = Node.range declaration.name
-                , declarationRange = range
+                , declarationRange = Node.range node
                 , letBlock = letBlock
                 }
                     |> Just
@@ -1055,16 +1048,9 @@ collectDeclared letBlock node =
             else
                 Nothing
 
-        Expression.LetDestructuring pattern expression ->
+        Expression.LetDestructuring pattern _ ->
             case variablesInPattern pattern of
                 first :: rest ->
-                    let
-                        range : Range
-                        range =
-                            { start = (Node.range node).start
-                            , end = (Node.range expression).end
-                            }
-                    in
                     { names = Node.value first :: List.map Node.value rest
                     , introducedVariables = Set.empty
                     , reportRange =
@@ -1073,7 +1059,7 @@ collectDeclared letBlock node =
 
                         else
                             patternRangeWithoutParens pattern
-                    , declarationRange = range
+                    , declarationRange = Node.range node
                     , letBlock = letBlock
                     }
                         |> Just
