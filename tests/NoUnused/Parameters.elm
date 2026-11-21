@@ -710,7 +710,7 @@ isUsedRecursively : List (Array (Node Expression)) -> Path -> List Reference -> 
 isUsedRecursively recursiveFunctionCallArguments path references =
     let
         -- TODO Optimize computation
-        locationsToIgnoreForRecursiveArguments : Maybe (List (Node Expression))
+        locationsToIgnoreForRecursiveArguments : Maybe (List Range)
         locationsToIgnoreForRecursiveArguments =
             recursiveFunctionCallArguments
                 |> List.map (Array.get path.index)
@@ -728,24 +728,24 @@ isUsedRecursively recursiveFunctionCallArguments path references =
                         refRange =
                             Reference.range ref
                     in
-                    List.any (\(Node range _) -> isInside refRange.start range) locationsToIgnore
+                    List.any (\range -> isInside refRange.start range) locationsToIgnore
                 )
                 references
 
 
-onlyJusts : List (Maybe a) -> Maybe (List a)
+onlyJusts : List (Maybe (Node Expression)) -> Maybe (List Range)
 onlyJusts list =
     onlyJustsHelp list []
 
 
-onlyJustsHelp : List (Maybe a) -> List a -> Maybe (List a)
+onlyJustsHelp : List (Maybe (Node Expression)) -> List Range -> Maybe (List Range)
 onlyJustsHelp list acc =
     case list of
         [] ->
             Just acc
 
-        (Just a) :: rest ->
-            onlyJustsHelp rest (a :: acc)
+        (Just (Node range _)) :: rest ->
+            onlyJustsHelp rest (range :: acc)
 
         Nothing :: _ ->
             Nothing
