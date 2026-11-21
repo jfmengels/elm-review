@@ -613,11 +613,10 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
         Used ->
             acc
 
-        Unused usedRecursively ->
-            if usedRecursively && arg.path.hasOnlyOneArgument then
-                -- If variable was used only as a recursive argument
-                -- If variable is the sole argument
-                -- TODO Check there are no lambdas/functions between the two that would NOT trigger a compiler error
+        Unused usedOnlyRecursively ->
+            if usedOnlyRecursively && arg.path.hasOnlyOneArgument then
+                -- If variable was used only as a recursive argument but it's the only argument
+                -- then we can't remove it otherwise that would introduce a compiler error.
                 acc
 
             else if arg.path.isUnderAlias || arg.kind == Alias then
@@ -637,7 +636,7 @@ reportFunctionParameter context scopeProvider scope functionCallArguments recurs
                 let
                     details : { message : String, details : List String }
                     details =
-                        if usedRecursively then
+                        if usedOnlyRecursively then
                             { message = "Parameter `" ++ arg.name ++ "` is only used in recursion"
                             , details =
                                 [ "This parameter is only used to be passed as an argument to '" ++ functionName ++ "', but its value is never read or used."
