@@ -326,7 +326,7 @@ declarationVisitor node context =
               , scope =
                     newBranch
                         (insertExistingLetIfPresent expression
-                            |> Maybe.withDefault (InsertNewLet { insert = (Node.range expression).start, nextExpr = (Node.range expression).start })
+                            |> withDefaultLazy (\() -> InsertNewLet { insert = (Node.range expression).start, nextExpr = (Node.range expression).start })
                         )
                         introducedVariables
               , branching = emptyBranching
