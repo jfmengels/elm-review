@@ -308,17 +308,19 @@ getScopes (Scope _ { scopes }) =
 
 
 declarationVisitor : Node Declaration -> Context -> ( List nothing, Context )
-declarationVisitor node context =
-    case Node.value node of
-        Declaration.FunctionDeclaration { declaration } ->
+declarationVisitor (Node _ node) context =
+    case node of
+        Declaration.FunctionDeclaration fn ->
             let
+                (Node _ declaration) =
+                    fn.declaration
+
                 introducedVariables : Set String
                 introducedVariables =
-                    introducedVariablesInPattern (Node.value declaration).arguments Set.empty
+                    introducedVariablesInPattern declaration.arguments Set.empty
 
-                expression : Node Expression
-                expression =
-                    (Node.value declaration).expression
+                ((Node exprRange _) as expression) =
+                    declaration.expression
             in
             ( []
             , { lookupTable = context.lookupTable
@@ -326,7 +328,7 @@ declarationVisitor node context =
               , scope =
                     newBranch
                         (insertExistingLetIfPresent expression
-                            |> withDefaultLazy (\() -> InsertNewLet { insert = (Node.range expression).start, nextExpr = (Node.range expression).start })
+                            |> withDefaultLazy (\() -> InsertNewLet { insert = exprRange.start, nextExpr = exprRange.start })
                         )
                         introducedVariables
               , branching = emptyBranching
@@ -361,14 +363,14 @@ findKeyword keyword extractSourceCode range =
 
 
 expressionEnterVisitor : Node Expression -> Context -> ( List nothing, Context )
-expressionEnterVisitor node context =
+expressionEnterVisitor ((Node range _) as node) context =
     let
         newContext : Context
         newContext =
             case getCurrentBranch context.branching.full context.scope |> Maybe.map getScopes of
                 Just scopes ->
-                    if RangeDict.member (Node.range node) scopes then
-                        { context | branching = addBranching (Node.range node) context.branching }
+                    if RangeDict.member range scopes then
+                        { context | branching = addBranching range context.branching }
 
                     else
                         context
@@ -433,8 +435,8 @@ popCurrentNodeFromBranching range context =
 
 
 expressionEnterVisitorHelp : Node Expression -> Context -> Context
-expressionEnterVisitorHelp node context =
-    case Node.value node of
+expressionEnterVisitorHelp ((Node exprRange expr) as node) context =
+    case expr of
         Expression.FunctionOrValue [] name ->
             let
                 branch : Scope
@@ -446,12 +448,12 @@ expressionEnterVisitorHelp node context =
             in
             { context | scope = branch }
 
-        Expression.RecordUpdateExpression name _ ->
+        Expression.RecordUpdateExpression (Node _ name) _ ->
             let
                 branch : Scope
                 branch =
                     updateCurrentBranch
-                        (\b -> { b | used = Set.insert (Node.value name) b.used })
+                        (\b -> { b | used = Set.insert name b.used })
                         context.branching.full
                         context.scope
             in
@@ -489,10 +491,10 @@ expressionEnterVisitorHelp node context =
                 context
 
         Expression.CaseExpression { cases } ->
-            registerCaseExpression node cases context
+            registerCaseExpression exprRange cases context
 
         Expression.LambdaExpression lambda ->
-            registerLambdaExpression node lambda context
+            registerLambdaExpression exprRange lambda context
 
         Expression.Application ((Node fnRange (Expression.FunctionOrValue _ fnName)) :: args) ->
             registerApplicationCall
@@ -543,8 +545,8 @@ insertExistingLetIfPresent (Node range expr) =
             Nothing
 
 
-registerLambdaExpression : Node a -> Expression.Lambda -> Context -> Context
-registerLambdaExpression node { args, expression } context =
+registerLambdaExpression : Range -> Expression.Lambda -> Context -> Context
+registerLambdaExpression range { args, expression } context =
     let
         introducedVariables : Set String
         introducedVariables =
@@ -556,7 +558,7 @@ registerLambdaExpression node { args, expression } context =
                 context.scope
 
             else
-                markLetDeclarationsAsIntroducingVariables (Node.range node) introducedVariables context
+                markLetDeclarationsAsIntroducingVariables range introducedVariables context
 
         expressionRangeStart : Location
         expressionRangeStart =
@@ -567,7 +569,7 @@ registerLambdaExpression node { args, expression } context =
             insertExistingLetIfPresent expression
                 |> onNothing
                     (\() ->
-                        findKeyword "->" context.extractSourceCode { start = (Node.range node).start, end = expressionRangeStart }
+                        findKeyword "->" context.extractSourceCode { start = range.start, end = expressionRangeStart }
                             |> Maybe.map (\location -> InsertNewLet { insert = location, nextExpr = expressionRangeStart })
                     )
                 |> withDefaultLazy (\() -> InsertNewLet { insert = expressionRangeStart, nextExpr = expressionRangeStart })
@@ -575,7 +577,7 @@ registerLambdaExpression node { args, expression } context =
         newScope : Scope
         newScope =
             Scope
-                (if RangeDict.member (Node.range node) context.functionsThatWillOnlyBeComputedOnce then
+                (if RangeDict.member range context.functionsThatWillOnlyBeComputedOnce then
                     FunctionOkayToMoveInto
 
                  else
@@ -595,7 +597,7 @@ registerLambdaExpression node { args, expression } context =
                     { b
                         | scopes =
                             RangeDict.insert
-                                (Node.range node)
+                                range
                                 newScope
                                 b.scopes
                     }
@@ -605,7 +607,7 @@ registerLambdaExpression node { args, expression } context =
     in
     { context
         | scope = branchWithAddedScope
-        , branching = addBranching (Node.range node) context.branching
+        , branching = addBranching range context.branching
     }
 
 
@@ -632,7 +634,7 @@ registerLetExpression ((Node letNodeRange _) as letNode) letBlock context =
                 , used = Set.empty
                 , insertionLocation =
                     insertExistingLetIfPresent letNode
-                        |> Maybe.withDefault (InsertNewLet { insert = (Node.range letNode).start, nextExpr = (Node.range letNode).start })
+                        |> Maybe.withDefault (InsertNewLet { insert = letNodeRange.start, nextExpr = letNodeRange.start })
                 , scopes = scopes
                 , introducedVariables = Set.empty
                 }
@@ -658,24 +660,24 @@ registerLetExpression ((Node letNodeRange _) as letNode) letBlock context =
     in
     { contextWithDeclarationsMarked
         | scope = branch
-        , branching = addBranching (Node.range letNode) contextWithDeclarationsMarked.branching
+        , branching = addBranching letNodeRange contextWithDeclarationsMarked.branching
     }
 
 
-registerCaseExpression : Node Expression -> List ( Node Pattern, Node Expression ) -> Context -> Context
-registerCaseExpression node cases context =
+registerCaseExpression : Range -> List ( Node Pattern, Node Expression ) -> Context -> Context
+registerCaseExpression nodeRange cases context =
     let
         branchNodes : List ( Range, LetInsertPosition, Set String )
         branchNodes =
             List.map
-                (\( pattern, (Node exprRange _) as exprNode ) ->
+                (\( (Node patternRange _) as pattern, (Node exprRange _) as exprNode ) ->
                     let
                         insertPosition : LetInsertPosition
                         insertPosition =
                             insertExistingLetIfPresent exprNode
                                 |> onNothing
                                     (\() ->
-                                        findKeyword "->" context.extractSourceCode { start = (Node.range pattern).end, end = exprRange.start }
+                                        findKeyword "->" context.extractSourceCode { start = patternRange.end, end = exprRange.start }
                                             |> Maybe.map (\location -> InsertNewLet { insert = location, nextExpr = exprRange.start })
                                     )
                                 |> withDefaultLazy (\() -> InsertNewLet { insert = exprRange.start, nextExpr = exprRange.start })
@@ -697,7 +699,7 @@ registerCaseExpression node cases context =
                 context
 
             else
-                { context | scope = markLetDeclarationsAsIntroducingVariables (Node.range node) introducedVariables context }
+                { context | scope = markLetDeclarationsAsIntroducingVariables nodeRange introducedVariables context }
     in
     addBranches branchNodes contextWithDeclarationsMarked
 
@@ -825,23 +827,23 @@ knownFunctions =
 
 
 removeParens : Node Expression -> Node Expression
-removeParens node =
-    case Node.value node of
-        Expression.ParenthesizedExpression expr ->
-            removeParens expr
+removeParens ((Node _ expr) as node) =
+    case expr of
+        Expression.ParenthesizedExpression subExpr ->
+            removeParens subExpr
 
         _ ->
             node
 
 
 patternRangeWithoutParens : Node Pattern -> Range
-patternRangeWithoutParens node =
-    case Node.value node of
-        Pattern.ParenthesizedPattern expr ->
-            patternRangeWithoutParens expr
+patternRangeWithoutParens (Node range pattern) =
+    case pattern of
+        Pattern.ParenthesizedPattern subPattern ->
+            patternRangeWithoutParens subPattern
 
         _ ->
-            Node.range node
+            range
 
 
 functionScope : Set String -> Scope
@@ -868,8 +870,8 @@ emptyLocation =
 
 
 variablesInPattern : Node Pattern -> List (Node String)
-variablesInPattern node =
-    case Node.value node of
+variablesInPattern (Node range node) =
+    case node of
         Pattern.ListPattern patterns ->
             List.concatMap variablesInPattern patterns
 
@@ -883,7 +885,7 @@ variablesInPattern node =
             List.concatMap variablesInPattern [ left, right ]
 
         Pattern.VarPattern name ->
-            [ Node (Node.range node) name ]
+            [ Node range name ]
 
         Pattern.NamedPattern _ patterns ->
             List.concatMap variablesInPattern patterns
@@ -997,15 +999,15 @@ insertNewBranches nodes rangeDict =
 
 
 expressionExitVisitor : Node Expression -> Context -> ( List (Rule.Error {}), Context )
-expressionExitVisitor node context =
+expressionExitVisitor ((Node range _) as node) context =
     ( expressionExitVisitorHelp node context
-    , popCurrentNodeFromBranching (Node.range node) context
+    , popCurrentNodeFromBranching range context
     )
 
 
 expressionExitVisitorHelp : Node Expression -> Context -> List (Rule.Error {})
-expressionExitVisitorHelp node context =
-    case Node.value node of
+expressionExitVisitorHelp (Node _ expr) context =
+    case expr of
         Expression.LetExpression _ ->
             case getCurrentBranch context.branching.full context.scope of
                 Just ((Scope LetScope scopeData) as scope) ->
@@ -1028,19 +1030,22 @@ collectDeclared :
     LetBlockWithRange
     -> Node Expression.LetDeclaration
     -> Maybe Declared
-collectDeclared letBlock node =
-    case Node.value node of
+collectDeclared letBlock (Node nodeRange node) =
+    case node of
         Expression.LetFunction letFunction ->
             let
-                declaration : Expression.FunctionImplementation
-                declaration =
-                    Node.value letFunction.declaration
+                (Node _ declaration) =
+                    letFunction.declaration
             in
             if List.isEmpty declaration.arguments then
-                { names = [ Node.value declaration.name ]
+                let
+                    (Node declRange name) =
+                        declaration.name
+                in
+                { names = [ name ]
                 , introducedVariables = introducedVariablesForNestedLetExpression declaration.expression
-                , reportRange = Node.range declaration.name
-                , declarationRange = Node.range node
+                , reportRange = declRange
+                , declarationRange = nodeRange
                 , letBlock = letBlock
                 }
                     |> Just
@@ -1050,16 +1055,16 @@ collectDeclared letBlock node =
 
         Expression.LetDestructuring pattern _ ->
             case variablesInPattern pattern of
-                first :: rest ->
-                    { names = Node.value first :: List.map Node.value rest
+                (Node firstRange first) :: rest ->
+                    { names = first :: List.map Node.value rest
                     , introducedVariables = Set.empty
                     , reportRange =
                         if List.isEmpty rest then
-                            Node.range first
+                            firstRange
 
                         else
                             patternRangeWithoutParens pattern
-                    , declarationRange = Node.range node
+                    , declarationRange = nodeRange
                     , letBlock = letBlock
                     }
                         |> Just
@@ -1069,12 +1074,12 @@ collectDeclared letBlock node =
 
 
 introducedVariablesForNestedLetExpression : Node Expression -> Set String
-introducedVariablesForNestedLetExpression node =
-    case Node.value node of
+introducedVariablesForNestedLetExpression (Node _ expr) =
+    case expr of
         Expression.LetExpression { declarations } ->
             List.foldl
-                (\decl acc ->
-                    case Node.value decl of
+                (\(Node _ letDeclaration) acc ->
+                    case letDeclaration of
                         Expression.LetFunction fn ->
                             Set.insert (Node.value (Node.value fn.declaration).name) acc
 
@@ -1089,16 +1094,20 @@ introducedVariablesForNestedLetExpression node =
 
 
 getLetFunctionRange : Node Expression.LetDeclaration -> Maybe ( Range, Scope )
-getLetFunctionRange node =
-    case Node.value node of
-        Expression.LetFunction { declaration } ->
-            if List.isEmpty (Node.value declaration).arguments then
+getLetFunctionRange (Node _ letDeclaration) =
+    case letDeclaration of
+        Expression.LetFunction fn ->
+            let
+                (Node _ declaration) =
+                    fn.declaration
+            in
+            if List.isEmpty declaration.arguments then
                 Nothing
 
             else
                 Just
-                    ( declaration |> Node.value |> .expression |> Node.range
-                    , functionScope (introducedVariablesInPattern (Node.value declaration).arguments Set.empty)
+                    ( Node.range declaration.expression
+                    , functionScope (introducedVariablesInPattern declaration.arguments Set.empty)
                     )
 
         Expression.LetDestructuring _ _ ->
