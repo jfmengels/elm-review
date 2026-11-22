@@ -1,6 +1,7 @@
 module Review.Project.ProjectModule exposing
     ( OpaqueProjectModule, create
-    , path, source, ast, contentHash, moduleName, isInSourceDirectories, moduleId
+    , path, source, ast, astArray
+    , contentHash, moduleName, isInSourceDirectories, moduleId
     , setIsInSourceDirectories
     , ProjectModule, toRecord
     )
@@ -9,7 +10,8 @@ module Review.Project.ProjectModule exposing
 
 @docs OpaqueProjectModule, create
 
-@docs path, source, ast, contentHash, moduleName, isInSourceDirectories, moduleId
+@docs path, source, ast, astArray
+@docs contentHash, moduleName, isInSourceDirectories, moduleId
 @docs setIsInSourceDirectories
 
 @docs ProjectModule, toRecord
@@ -20,6 +22,7 @@ import Elm.Syntax.File
 import Elm.Syntax.Module
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
+import Review.AstArray as AstArray exposing (AstArray)
 import Review.Cache.ContentHash as ContentHash exposing (ContentHash)
 import Review.FilePath exposing (FilePath)
 import Review.Project.ModuleIds exposing (ModuleId)
@@ -33,6 +36,7 @@ type alias ProjectModule =
     { path : String
     , source : String
     , ast : Elm.Syntax.File.File
+    , astArray : AstArray
     , moduleName : ModuleName
     , contentHash : ContentHash
     , isInSourceDirectories : Bool
@@ -53,6 +57,7 @@ create params =
         { path = params.path
         , source = params.source
         , ast = sanitizeModule params.ast
+        , astArray = AstArray.build params.ast.declarations
         , moduleName =
             params.ast.moduleDefinition
                 |> Node.value
@@ -89,6 +94,11 @@ source (OpaqueProjectModule module_) =
 ast : OpaqueProjectModule -> Elm.Syntax.File.File
 ast (OpaqueProjectModule module_) =
     module_.ast
+
+
+astArray : OpaqueProjectModule -> AstArray
+astArray (OpaqueProjectModule module_) =
+    module_.astArray
 
 
 moduleName : OpaqueProjectModule -> ModuleName

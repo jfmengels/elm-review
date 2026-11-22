@@ -23,6 +23,7 @@ module Review.Resources.Scope exposing
 import Dict exposing (Dict)
 import Elm.Docs
 import Elm.Syntax.ModuleName exposing (ModuleName)
+import Elm.Syntax.Node as Node
 import Elm.Syntax.Range exposing (Range)
 import NonEmpty
 import Review.Resources.Binding exposing (Binding)
@@ -48,7 +49,7 @@ valueBindings (Internal.Scope scope) =
 
 range : Scope -> Range
 range (Internal.Scope scope) =
-    scope.range
+    Node.range scope.expression
 
 
 origin : Scope -> ScopeOrigin

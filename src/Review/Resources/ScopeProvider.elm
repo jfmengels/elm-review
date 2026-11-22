@@ -60,12 +60,16 @@ scopeAtHelp range bestMatch children =
             Internal.Scope bestMatch
 
         (Internal.Scope scope) :: rest ->
-            case Range.compareLocations range.start scope.range.start of
+            let
+                (Node exprRange _) =
+                    scope.expression
+            in
+            case Range.compareLocations range.start exprRange.start of
                 LT ->
                     scopeAtHelp range bestMatch rest
 
                 _ ->
-                    case Range.compareLocations range.end scope.range.end of
+                    case Range.compareLocations range.end exprRange.end of
                         GT ->
                             Internal.Scope bestMatch
 

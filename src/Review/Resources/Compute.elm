@@ -7,7 +7,6 @@ import Elm.Syntax.Exposing as Exposing exposing (Exposing, TopLevelExpose)
 import Elm.Syntax.Expression as Expression exposing (Expression)
 import Elm.Syntax.File
 import Elm.Syntax.Import exposing (Import)
-import Elm.Syntax.Infix as Infix
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern as Pattern exposing (Pattern)
@@ -15,6 +14,7 @@ import Elm.Syntax.Range as Range exposing (Range)
 import Elm.Syntax.TypeAnnotation as TypeAnnotation exposing (TypeAnnotation)
 import Elm.Type
 import NonEmpty exposing (NonEmpty)
+import Review.AstArray as AstArray exposing (AstArray)
 import Review.Project.DocsModule as DocsModule exposing (DocsModule)
 import Review.Project.ProjectCache as ProjectCache exposing (ModuleCacheKey, ProjectCache)
 import Review.Project.ProjectModule as ProjectModule exposing (OpaqueProjectModule)
@@ -88,7 +88,7 @@ compute moduleName module_ projectCache =
         Nothing ->
             let
                 ( lookupTable, scopeProvider ) =
-                    computeHelp moduleName (ProjectModule.ast module_) projectCache
+                    computeHelp moduleName (ProjectModule.astArray module_) (ProjectModule.ast module_) projectCache
             in
             ( lookupTable
             , scopeProvider
@@ -122,8 +122,8 @@ reuseFromCache cacheKey moduleName lookupTables =
             Nothing
 
 
-computeHelp : ModuleName -> Elm.Syntax.File.File -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider )
-computeHelp moduleName moduleAst projectCache =
+computeHelp : ModuleName -> AstArray -> Elm.Syntax.File.File -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider )
+computeHelp moduleName astArray moduleAst projectCache =
     let
         modules : Dict ModuleName Elm.Docs.Module
         modules =
@@ -151,7 +151,10 @@ computeHelp moduleName moduleAst projectCache =
 
         moduleContext : Context
         moduleContext =
-            collectReferences moduleAst.declarations baseModuleContext
+            AstArray.visit astArray
+                enterNode
+                exitNode
+                baseModuleContext
 
         topLevelScope : ScopeInfo
         topLevelScope =
@@ -302,7 +305,7 @@ computeBaseModule moduleName modules { typeBindings, bindings, bindingIdCounter 
             { id = ScopeId.topLevel
             , moduleName = moduleName
             , parentId = Nothing
-            , range = Range.empty -- TODO Use full range
+            , expression = Node.empty Expression.UnitExpr -- TODO Use full range
             , origin = ScopeOrigin.TopLevel
             , valueBindings = bindings
             , parentBindings = []
@@ -332,12 +335,61 @@ importedFunctionsFromImportedBindings importedFunctions =
     Dict.foldl (\name importBinding dict -> Dict.insert name (ImportBinding.moduleName importBinding) dict) Dict.empty importedFunctions
 
 
-createScope : { id : ScopeId, parent : ScopeInfo, range : Range, origin : ScopeOrigin, bindings : Dict String Binding } -> ScopeInfo
-createScope { id, parent, range, origin, bindings } =
+bindingsForOrigin : ScopeOrigin -> BindingId.Counter -> Maybe ( ( Dict String Binding, BindingId.Counter ), Node Expression )
+bindingsForOrigin origin bindingIdCounter =
+    case origin of
+        ScopeOrigin.TopLevel ->
+            Nothing
+
+        ScopeOrigin.Function (Node _ function) _ ->
+            let
+                (Node _ { arguments, expression }) =
+                    function.declaration
+            in
+            Just
+                ( collectNamesFromPattern arguments ( Dict.empty, bindingIdCounter )
+                , expression
+                )
+
+        ScopeOrigin.LetBlock (Node range letBlock) ->
+            Just
+                ( List.foldr
+                    (\(Node _ declaration) (( bindings, accBindingIdCounter ) as acc) ->
+                        case declaration of
+                            Expression.LetFunction function ->
+                                createBinding
+                                    (Node.value function.declaration).name
+                                    Bindings.valueRealm
+                                    bindings
+                                    accBindingIdCounter
+
+                            Expression.LetDestructuring pattern _ ->
+                                collectNamesFromPattern [ pattern ] acc
+                    )
+                    ( Dict.empty, bindingIdCounter )
+                    letBlock.declarations
+                , Node range (Expression.LetExpression letBlock)
+                )
+
+        ScopeOrigin.CaseBranch ( pattern, expression ) ->
+            Just
+                ( collectNamesFromPattern [ pattern ] ( Dict.empty, bindingIdCounter )
+                , expression
+                )
+
+        ScopeOrigin.Lambda (Node _ { args, expression }) ->
+            Just
+                ( collectNamesFromPattern args ( Dict.empty, bindingIdCounter )
+                , expression
+                )
+
+
+createScope : { id : ScopeId, parent : ScopeInfo, expression : Node Expression, origin : ScopeOrigin, bindings : Dict String Binding } -> ScopeInfo
+createScope { id, parent, expression, origin, bindings } =
     { id = id
     , moduleName = parent.moduleName
     , parentId = Just parent.id
-    , range = range
+    , expression = expression
     , origin = origin
     , valueBindings = bindings
     , parentBindings = parent.valueBindings :: parent.parentBindings
@@ -346,78 +398,68 @@ createScope { id, parent, range, origin, bindings } =
     }
 
 
-collectReferences : List (Node Declaration) -> Context -> Context
-collectReferences declarations context =
-    List.foldl
-        (\((Node _ declaration) as node) ctx ->
-            case declaration of
-                Declaration.FunctionDeclaration function ->
-                    ctx
-                        |> declarationEnterVisitor node
-                        |> visitExpressions (function.declaration |> Node.value |> .expression)
-                        |> declarationExitVisitor node
+enterNode : AstArray.AstNode -> Context -> Context
+enterNode astNode context =
+    case astNode of
+        AstArray.Decl () decl ->
+            declarationEnterVisitor decl context
 
-                _ ->
-                    declarationEnterVisitor node ctx
-        )
-        context
-        declarations
+        AstArray.Scope scopeId scopeOrigin ->
+            case bindingsForOrigin scopeOrigin context.bindingIdCounter of
+                Nothing ->
+                    context
 
+                Just ( ( bindings, bindingIdCounter ), expression ) ->
+                    { context
+                        | scopeStack =
+                            NonEmpty.cons
+                                (createScope
+                                    { id = scopeId
+                                    , parent = NonEmpty.head context.scopeStack
+                                    , expression = expression
+                                    , origin = scopeOrigin
+                                    , bindings = bindings
+                                    }
+                                )
+                                context.scopeStack
+                        , branches = NonEmpty.pop context.branches
+                        , bindingIdCounter = bindingIdCounter
+                    }
 
-visitExpressions : Node Expression -> Context -> Context
-visitExpressions ((Node range _) as node) context =
-    -- IGNORE TCO
-    let
-        ( branchRange, scope ) =
-            NonEmpty.head context.branches
-    in
-    if range == branchRange then
-        List.foldl
-            visitExpressions
-            (context
-                |> enterScope scope
-                |> expressionEnterVisitor node
-            )
-            (expressionChildren node)
-            |> exitLetScope node
-            |> exitScope
+        AstArray.Expression () expr ->
+            expressionEnterVisitor expr context
 
-    else
-        List.foldl
-            visitExpressions
-            (expressionEnterVisitor node context)
-            (expressionChildren node)
-            |> exitLetScope node
+        AstArray.CaseBranch _ _ ->
+            context
+
+        AstArray.LetDecl _ _ ->
+            context
 
 
-enterScope : ScopeInfo -> Context -> Context
-enterScope scope context =
-    { context
-        | scopeStack = NonEmpty.cons scope context.scopeStack
-        , branches = NonEmpty.pop context.branches
-    }
+exitNode : AstArray.AstNode -> Context -> Context
+exitNode astNode context =
+    case astNode of
+        AstArray.Decl () _ ->
+            context
 
+        AstArray.Scope _ _ ->
+            let
+                scope : ScopeInfo
+                scope =
+                    NonEmpty.head context.scopeStack
+            in
+            { context
+                | scopeStack = NonEmpty.popThenMap (\parent -> { parent | children = ScopeInternal.Scope scope :: parent.children }) context.scopeStack
+                , scopes = Dict.insert scope.id scope context.scopes
+            }
 
-exitScope : Context -> Context
-exitScope context =
-    let
-        scope : ScopeInfo
-        scope =
-            NonEmpty.head context.scopeStack
-    in
-    { context
-        | scopeStack = NonEmpty.popThenMap (\parent -> { parent | children = ScopeInternal.Scope scope :: parent.children }) context.scopeStack
-        , scopes = Dict.insert scope.id scope context.scopes
-    }
+        AstArray.Expression () _ ->
+            context
 
+        AstArray.CaseBranch _ _ ->
+            context
 
-exitLetScope : Node Expression -> Context -> Context
-exitLetScope (Node _ expr) context =
-    case expr of
-        Expression.LetExpression _ ->
-            exitScope context
-
-        _ ->
+        AstArray.LetDecl _ _ ->
             context
 
 
@@ -922,49 +964,19 @@ declarationEnterVisitor (Node nodeRange node) context =
             let
                 (Node _ { arguments }) =
                     function.declaration
-
-                newContext : Context
-                newContext =
-                    context
-                        |> collectModuleNamesFromPattern arguments
-                        |> (\ctx ->
-                                case function.signature of
-                                    Just (Node _ signature) ->
-                                        collectModuleNamesFromTypeAnnotation
-                                            [ signature.typeAnnotation ]
-                                            ctx
-
-                                    Nothing ->
-                                        ctx
-                           )
             in
-            case arguments of
-                [] ->
-                    newContext
+            context
+                |> collectModuleNamesFromPattern arguments
+                |> (\ctx ->
+                        case function.signature of
+                            Just (Node _ signature) ->
+                                collectModuleNamesFromTypeAnnotation
+                                    [ signature.typeAnnotation ]
+                                    ctx
 
-                _ ->
-                    let
-                        ( bindings, bindingIdCounter ) =
-                            collectNamesFromPattern arguments ( Dict.empty, newContext.bindingIdCounter )
-
-                        ( scopeId, scopeIdCounter ) =
-                            ScopeId.new newContext.scopeIdCounter
-
-                        scope : ScopeInfo
-                        scope =
-                            createScope
-                                { id = scopeId
-                                , parent = NonEmpty.head newContext.scopeStack
-                                , range = Node.range (Node.value function.declaration).expression
-                                , origin = ScopeOrigin.Function (Node nodeRange function)
-                                , bindings = bindings
-                                }
-                    in
-                    { newContext
-                        | scopeIdCounter = scopeIdCounter
-                        , bindingIdCounter = bindingIdCounter
-                        , scopeStack = NonEmpty.cons scope newContext.scopeStack
-                    }
+                            Nothing ->
+                                ctx
+                   )
 
         Declaration.CustomTypeDeclaration { constructors } ->
             List.foldl
@@ -988,21 +1000,6 @@ declarationEnterVisitor (Node nodeRange node) context =
             addValueReference [] name range (ScopeInternal.InfixReference (Node nodeRange signature)) context
 
         Declaration.Destructuring _ _ ->
-            context
-
-
-declarationExitVisitor : Node Declaration -> Context -> Context
-declarationExitVisitor (Node _ node) context =
-    case node of
-        Declaration.FunctionDeclaration function ->
-            case (Node.value function.declaration).arguments of
-                [] ->
-                    context
-
-                _ ->
-                    exitScope context
-
-        _ ->
             context
 
 
@@ -1099,152 +1096,27 @@ expressionEnterVisitor : Node Expression -> Context -> Context
 expressionEnterVisitor ((Node nodeRange expr) as node) context =
     case expr of
         Expression.LetExpression letExpression ->
-            let
-                ( letScopeId, scopeIdCounter ) =
-                    ScopeId.new context.scopeIdCounter
+            List.foldl
+                (\(Node _ declaration) ctx ->
+                    case declaration of
+                        Expression.LetFunction function ->
+                            case function.signature of
+                                Just (Node _ signature) ->
+                                    ctx
+                                        |> collectModuleNamesFromPattern (Node.value function.declaration).arguments
+                                        |> collectModuleNamesFromTypeAnnotation [ signature.typeAnnotation ]
 
-                letScope : ScopeInfo
-                letScope =
-                    createScope
-                        { id = letScopeId
-                        , parent = NonEmpty.head context.scopeStack
-                        , range = nodeRange
-                        , origin = ScopeOrigin.LetBlock (Node nodeRange letExpression)
-                        , bindings = letBlockBindings
-                        }
+                                Nothing ->
+                                    collectModuleNamesFromPattern (Node.value function.declaration).arguments ctx
 
-                ( letBlockBindings, letBlockBindingIdCounter ) =
-                    List.foldr
-                        (\(Node _ declaration) (( bindings, bindingIdCounter ) as acc) ->
-                            case declaration of
-                                Expression.LetFunction function ->
-                                    createBinding
-                                        (Node.value function.declaration).name
-                                        Bindings.valueRealm
-                                        bindings
-                                        bindingIdCounter
-
-                                Expression.LetDestructuring pattern _ ->
-                                    collectNamesFromPattern [ pattern ] acc
-                        )
-                        ( Dict.empty, context.bindingIdCounter )
-                        letExpression.declarations
-
-                let_ :
-                    { branches : NonEmpty ( Range, ScopeInfo )
-                    , scopeIdCounter : ScopeId.Counter
-                    , bindingIdCounter : BindingId.Counter
-                    }
-                let_ =
-                    List.foldr
-                        (\(Node declRange declaration) acc ->
-                            case declaration of
-                                Expression.LetFunction function ->
-                                    let
-                                        { arguments, expression } =
-                                            Node.value function.declaration
-                                    in
-                                    case arguments of
-                                        [] ->
-                                            acc
-
-                                        _ :: _ ->
-                                            let
-                                                ( scopeId, scopeIdCounter_ ) =
-                                                    ScopeId.new acc.scopeIdCounter
-
-                                                ( bindings, bindingIdCounter ) =
-                                                    collectNamesFromPattern arguments ( Dict.empty, acc.bindingIdCounter )
-
-                                                scope : ScopeInfo
-                                                scope =
-                                                    createScope
-                                                        { id = scopeId
-                                                        , parent = letScope
-                                                        , range = Node.range expression
-                                                        , origin = ScopeOrigin.Function (Node declRange function)
-                                                        , bindings = bindings
-                                                        }
-                                            in
-                                            { branches = NonEmpty.cons ( Node.range expression, scope ) acc.branches
-                                            , scopeIdCounter = scopeIdCounter_
-                                            , bindingIdCounter = bindingIdCounter
-                                            }
-
-                                Expression.LetDestructuring _ _ ->
-                                    acc
-                        )
-                        { branches = context.branches
-                        , scopeIdCounter = scopeIdCounter
-                        , bindingIdCounter = letBlockBindingIdCounter
-                        }
-                        letExpression.declarations
-
-                newContext : Context
-                newContext =
-                    List.foldl
-                        (\(Node _ declaration) ctx ->
-                            case declaration of
-                                Expression.LetFunction function ->
-                                    case function.signature of
-                                        Just (Node _ signature) ->
-                                            ctx
-                                                |> collectModuleNamesFromPattern (Node.value function.declaration).arguments
-                                                |> collectModuleNamesFromTypeAnnotation [ signature.typeAnnotation ]
-
-                                        Nothing ->
-                                            collectModuleNamesFromPattern (Node.value function.declaration).arguments ctx
-
-                                Expression.LetDestructuring pattern _ ->
-                                    collectModuleNamesFromPattern [ pattern ] ctx
-                        )
-                        { context
-                            | scopeStack =
-                                NonEmpty.cons letScope context.scopeStack
-                        }
-                        letExpression.declarations
-            in
-            { newContext
-                | branches = let_.branches
-                , scopeIdCounter = let_.scopeIdCounter
-                , bindingIdCounter = let_.bindingIdCounter
-            }
-
-        Expression.CaseExpression caseBlock ->
-            let
-                parent : ScopeInfo
-                parent =
-                    NonEmpty.head context.scopeStack
-            in
-            List.foldr
-                (\(( pattern, Node expressionRange _ ) as caseBranch) ctx ->
-                    let
-                        ( scopeId, newScopeIdCounter ) =
-                            ScopeId.new ctx.scopeIdCounter
-
-                        ( bindings, bindingIdCounter_ ) =
-                            collectNamesFromPattern [ pattern ] ( Dict.empty, ctx.bindingIdCounter )
-                    in
-                    { ctx
-                        | branches =
-                            NonEmpty.cons
-                                ( expressionRange
-                                , createScope
-                                    { id = scopeId
-                                    , parent = parent
-                                    , range = expressionRange
-                                    , origin = ScopeOrigin.CaseBranch caseBranch
-                                    , bindings = bindings
-                                    }
-                                )
-                                ctx.branches
-                        , scopeIdCounter = newScopeIdCounter
-                        , bindingIdCounter = bindingIdCounter_
-                    }
-                        |> collectModuleNamesFromPattern [ pattern ]
+                        Expression.LetDestructuring pattern _ ->
+                            collectModuleNamesFromPattern [ pattern ] ctx
                 )
                 context
-                caseBlock.cases
+                letExpression.declarations
+
+        Expression.CaseExpression caseBlock ->
+            collectModuleNamesFromPattern (List.map Tuple.first caseBlock.cases) context
 
         Expression.FunctionOrValue moduleName name ->
             { context
@@ -1266,35 +1138,8 @@ expressionEnterVisitor ((Node nodeRange expr) as node) context =
             }
                 |> addValueReference [] name range (ScopeInternal.Expression node)
 
-        Expression.LambdaExpression ({ args, expression } as lambda) ->
-            let
-                range : Range
-                range =
-                    Node.range expression
-
-                ( scopeId, scopeIdCounter ) =
-                    ScopeId.new context.scopeIdCounter
-
-                ( bindings, bindingIdCounter ) =
-                    collectNamesFromPattern args ( Dict.empty, context.bindingIdCounter )
-            in
-            { context
-                | scopeIdCounter = scopeIdCounter
-                , bindingIdCounter = bindingIdCounter
-                , branches =
-                    NonEmpty.cons
-                        ( range
-                        , createScope
-                            { id = scopeId
-                            , parent = NonEmpty.head context.scopeStack
-                            , range = range
-                            , origin = ScopeOrigin.Lambda (Node nodeRange lambda)
-                            , bindings = bindings
-                            }
-                        )
-                        context.branches
-            }
-                |> collectModuleNamesFromPattern args
+        Expression.LambdaExpression { args } ->
+            collectModuleNamesFromPattern args context
 
         Expression.PrefixOperator op ->
             { context
@@ -1651,74 +1496,3 @@ isInScope name scopes =
 joinModuleName : ModuleName -> String
 joinModuleName name =
     String.join "." name
-
-
-expressionChildren : Node Expression -> List (Node Expression)
-expressionChildren (Node _ node) =
-    case node of
-        Expression.Application expressions ->
-            expressions
-
-        Expression.ListExpr elements ->
-            elements
-
-        Expression.RecordExpr fields ->
-            List.map (\(Node _ ( _, expr )) -> expr) fields
-
-        Expression.RecordUpdateExpression _ setters ->
-            List.map (\(Node _ ( _, expr )) -> expr) setters
-
-        Expression.ParenthesizedExpression expr ->
-            [ expr ]
-
-        Expression.OperatorApplication _ direction left right ->
-            case direction of
-                Infix.Left ->
-                    [ left, right ]
-
-                Infix.Right ->
-                    [ right, left ]
-
-                Infix.Non ->
-                    [ left, right ]
-
-        Expression.IfBlock cond then_ else_ ->
-            [ cond, then_, else_ ]
-
-        Expression.LetExpression { expression, declarations } ->
-            List.foldr
-                (\(Node _ declaration) acc ->
-                    case declaration of
-                        Expression.LetFunction function ->
-                            functionToExpression function :: acc
-
-                        Expression.LetDestructuring _ expr ->
-                            expr :: acc
-                )
-                [ expression ]
-                declarations
-
-        Expression.CaseExpression { expression, cases } ->
-            expression
-                :: List.map (\( _, caseExpression ) -> caseExpression) cases
-
-        Expression.LambdaExpression { expression } ->
-            [ expression ]
-
-        Expression.TupledExpression expressions ->
-            expressions
-
-        Expression.Negation expr ->
-            [ expr ]
-
-        Expression.RecordAccess expr _ ->
-            [ expr ]
-
-        _ ->
-            []
-
-
-functionToExpression : Expression.Function -> Node Expression
-functionToExpression function =
-    Node.value function.declaration
-        |> .expression

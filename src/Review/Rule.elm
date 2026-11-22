@@ -355,10 +355,9 @@ import Elm.Docs
 import Elm.Project
 import Elm.Syntax.Declaration as Declaration exposing (Declaration)
 import Elm.Syntax.Exposing as Exposing
-import Elm.Syntax.Expression as Expression exposing (Expression, Function)
+import Elm.Syntax.Expression as Expression exposing (Expression)
 import Elm.Syntax.File exposing (File)
 import Elm.Syntax.Import exposing (Import)
-import Elm.Syntax.Infix as Infix
 import Elm.Syntax.Module as Module exposing (Module)
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
@@ -371,6 +370,7 @@ import Elm.TypeInference.InferError exposing (InferError)
 import Elm.TypeInference.Type exposing (PackageName)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Review.AstArray as AstArray exposing (AstArray)
 import Review.Cache.ContentHash exposing (ContentHash)
 import Review.Cache.ContextHash as ContextHash exposing (ComparableContextHash, ContextHash)
 import Review.Cache.EndAnalysis as EndAnalysisCache
@@ -408,14 +408,13 @@ import Review.Resources.Compute
 import Review.Resources.DocsModules
 import Review.Resources.ElmCorePrelude
 import Review.Resources.Internal as ModuleNameLookupTableInternal
-import Review.Resources.Scope exposing (Scope)
+import Review.Resources.Scope as Scope exposing (Scope)
 import Review.Resources.ScopeInternal as ScopeInternal
-import Review.Resources.ScopeProvider as ScopeProvider exposing (ScopeProvider)
+import Review.Resources.ScopeProvider exposing (ScopeProvider)
 import Review.WorkList as WorkList
 import Unicode
 import Vendor.Graph as Graph
 import Vendor.IntSet as IntSet
-import Vendor.ListExtra as ListExtra
 
 
 {-| Represents a construct able to analyze a project and report
@@ -479,6 +478,9 @@ type alias ModuleRuleVisitors moduleContext =
     , scopeVisitorsOnEnter : Maybe ({ child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression } -> moduleContext -> ( List (Error {}), moduleContext ))
     , scopeVisitorsOnExit : Maybe ({ child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression } -> moduleContext -> ( List (Error {}), moduleContext ))
     , finalModuleEvaluation : Maybe (moduleContext -> List (Error {}))
+
+    --
+    , visitsExpressions : Bool
 
     -- Project visitors
     , elmJsonVisitor : Maybe (Maybe Elm.Project.Project -> moduleContext -> moduleContext)
@@ -1367,6 +1369,7 @@ emptyModuleRuleVisitors =
     , scopeVisitorsOnEnter = Nothing
     , scopeVisitorsOnExit = Nothing
     , finalModuleEvaluation = Nothing
+    , visitsExpressions = False
     , elmJsonVisitor = Nothing
     , readmeVisitor = Nothing
     , extraFilesVisitor = Nothing
@@ -3588,6 +3591,7 @@ withExpressionVisitor visitor schema =
             { visitors
                 | expressionVisitorsOnEnter = Just (combineVisitors (\node ctx -> visitor node OnEnter ctx) visitors.expressionVisitorsOnEnter)
                 , expressionVisitorsOnExit = Just (combineExitVisitors (\node ctx -> visitor node OnExit ctx) visitors.expressionVisitorsOnExit)
+                , visitsExpressions = True
             }
         )
         schema
@@ -3678,7 +3682,12 @@ simpler [`withSimpleExpressionVisitor`](#withSimpleExpressionVisitor) function.
 withExpressionEnterVisitor : (Node Expression -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withExpressionEnterVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | expressionVisitorsOnEnter = Just (combineVisitors visitor visitors.expressionVisitorsOnEnter) })
+        (\visitors ->
+            { visitors
+                | expressionVisitorsOnEnter = Just (combineVisitors visitor visitors.expressionVisitorsOnEnter)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -3731,7 +3740,12 @@ meaning after its children are visited.
 withExpressionExitVisitor : (Node Expression -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withExpressionExitVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | expressionVisitorsOnExit = Just (combineExitVisitors visitor visitors.expressionVisitorsOnExit) })
+        (\visitors ->
+            { visitors
+                | expressionVisitorsOnExit = Just (combineExitVisitors visitor visitors.expressionVisitorsOnExit)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -3818,7 +3832,12 @@ For convenience, the entire case expression is passed as the first argument.
 withCaseBranchEnterVisitor : (Node Expression.CaseBlock -> ( Node Pattern, Node Expression ) -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withCaseBranchEnterVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | caseBranchVisitorOnEnter = Just (combineVisitors2 visitor visitors.caseBranchVisitorOnEnter) })
+        (\visitors ->
+            { visitors
+                | caseBranchVisitorOnEnter = Just (combineVisitors2 visitor visitors.caseBranchVisitorOnEnter)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -3831,7 +3850,12 @@ See the documentation for [`withCaseBranchEnterVisitor`](#withCaseBranchEnterVis
 withCaseBranchExitVisitor : (Node Expression.CaseBlock -> ( Node Pattern, Node Expression ) -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withCaseBranchExitVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | caseBranchVisitorOnExit = Just (combineExitVisitors2 visitor visitors.caseBranchVisitorOnExit) })
+        (\visitors ->
+            { visitors
+                | caseBranchVisitorOnExit = Just (combineExitVisitors2 visitor visitors.caseBranchVisitorOnExit)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -3927,7 +3951,12 @@ For convenience, the entire let expression is passed as the first argument.
 withLetDeclarationEnterVisitor : (Node Expression.LetBlock -> Node Expression.LetDeclaration -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withLetDeclarationEnterVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | letDeclarationVisitorOnEnter = Just (combineVisitors2 visitor visitors.letDeclarationVisitorOnEnter) })
+        (\visitors ->
+            { visitors
+                | letDeclarationVisitorOnEnter = Just (combineVisitors2 visitor visitors.letDeclarationVisitorOnEnter)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -3940,7 +3969,12 @@ See the documentation for [`withLetDeclarationEnterVisitor`](#withLetDeclaration
 withLetDeclarationExitVisitor : (Node Expression.LetBlock -> Node Expression.LetDeclaration -> moduleContext -> ( List (Error {}), moduleContext )) -> ModuleRuleSchema schemaState moduleContext -> ModuleRuleSchema { schemaState | hasAtLeastOneVisitor : () } moduleContext
 withLetDeclarationExitVisitor visitor schema =
     mapVisitors
-        (\visitors -> { visitors | letDeclarationVisitorOnExit = Just (combineExitVisitors2 visitor visitors.letDeclarationVisitorOnExit) })
+        (\visitors ->
+            { visitors
+                | letDeclarationVisitorOnExit = Just (combineExitVisitors2 visitor visitors.letDeclarationVisitorOnExit)
+                , visitsExpressions = True
+            }
+        )
         schema
 
 
@@ -6623,222 +6657,268 @@ applyExtraFileFix project ((Error headError) as err) targetPath edits =
 
 visitModuleForProjectRule :
     AvailableData
+    -> AstArray
     -> ModuleRuleVisitors moduleContext
     -> moduleContext
     -> ( List (Error {}), moduleContext )
-visitModuleForProjectRule ({ ast } as availableData) operations initialContext =
-    let
-        (ScopeInternal.Scope topLevel) =
-            ScopeProvider.topLevel availableData.scopeProvider
-    in
+visitModuleForProjectRule ({ ast } as availableData) astArray visitors initialContext =
     ( [], initialContext )
-        |> runVisitor operations.moduleDefinitionVisitor ast.moduleDefinition
-        |> runVisitor operations.moduleDocumentationVisitor availableData.moduleDocumentation
-        |> runVisitor operations.commentsVisitor ast.comments
-        |> runListVisitor operations.importVisitor ast.imports
-        |> runVisitor operations.declarationListVisitor ast.declarations
-        -- TODO Store data in `withXyzVisitor` about whether declarations/expressions/scopes will be visited, and optimize accordingly
-        |> (\errorsAndContext -> List.foldl (visitDeclarationAndExpressions operations availableData.scopeProvider topLevel) errorsAndContext ast.declarations)
-        |> runFinalModuleEvaluation operations.finalModuleEvaluation
+        |> runVisitor visitors.moduleDefinitionVisitor ast.moduleDefinition
+        |> runVisitor visitors.moduleDocumentationVisitor availableData.moduleDocumentation
+        |> runVisitor visitors.commentsVisitor ast.comments
+        |> runListVisitor visitors.importVisitor ast.imports
+        |> runVisitor visitors.declarationListVisitor ast.declarations
+        |> visitDeclarationsAndExpressions availableData astArray visitors
+        |> runFinalModuleEvaluation visitors.finalModuleEvaluation
 
 
-visitDeclarationAndExpressions :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Declaration
+visitDeclarationsAndExpressions :
+    AvailableData
+    -> AstArray
+    -> ModuleRuleVisitors moduleContext
     -> ( List (Error {}), moduleContext )
     -> ( List (Error {}), moduleContext )
-visitDeclarationAndExpressions ruleModuleVisitor scopeProvider topLevel node errorsAndContext =
-    errorsAndContext
-        |> runVisitor ruleModuleVisitor.declarationVisitorOnEnter node
-        |> visitFunctionExpression ruleModuleVisitor scopeProvider topLevel node
-        |> runVisitor ruleModuleVisitor.declarationVisitorOnExit node
-
-
-visitFunctionExpression :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Declaration
-    -> ( List (Error {}), moduleContext )
-    -> ( List (Error {}), moduleContext )
-visitFunctionExpression ruleModuleVisitor scopeProvider topLevel (Node _ declaration) errorsAndContext =
-    case declaration of
-        Declaration.FunctionDeclaration function ->
-            let
-                (Node _ { expression }) =
-                    function.declaration
-            in
-            -- TODO Can we precompute an array of expressions to visit per declaration? Store in `List (Array (Node Expression))`
-            visitExpression ruleModuleVisitor scopeProvider topLevel expression errorsAndContext
-
-        _ ->
+visitDeclarationsAndExpressions { ast, scopeProvider } astArray visitors errorsAndContext =
+    if visitors.visitsExpressions then
+        AstArray.visit astArray
+            (\astNode acc -> enterNode visitors scopeProvider astNode acc)
+            (\astNode acc -> exitNode visitors scopeProvider astNode acc)
             errorsAndContext
 
+    else if visitsDeclarations visitors then
+        if visitsScopes visitors then
+            visitDeclarationsAndScopes scopeProvider visitors ast.declarations errorsAndContext
 
-visitExpression :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Expression
-    -> ( List (Error {}), moduleContext )
-    -> ( List (Error {}), moduleContext )
-visitExpression ruleModuleVisitor scopeProvider scope ((Node nodeRange _) as node) errorsAndContext =
-    case ListExtra.find (\(ScopeInternal.Scope { range }) -> range == nodeRange) scope.children of
-        Just ((ScopeInternal.Scope child) as childScope) ->
-            let
-                params : { child : ScopeInternal.Scope, parent : ScopeInternal.Scope, scopeProvider : ScopeProvider, node : Node Expression }
-                params =
-                    { child = childScope
-                    , parent = ScopeInternal.Scope scope
-                    , scopeProvider = scopeProvider
-                    , node = node
-                    }
-            in
+        else
+            List.foldl
+                (\decl acc ->
+                    acc
+                        |> runVisitor visitors.declarationVisitorOnEnter decl
+                        |> runVisitor visitors.declarationVisitorOnExit decl
+                )
+                errorsAndContext
+                ast.declarations
+
+    else if visitsScopes visitors then
+        let
+            (ScopeInternal.ScopeProvider { scopes }) =
+                scopeProvider
+        in
+        visitScopes
+            (\fn -> Dict.foldl (\_ scope acc -> fn scope acc))
+            visitors
+            scopeProvider
+            scopes
             errorsAndContext
-                |> runVisitor ruleModuleVisitor.scopeVisitorsOnEnter params
-                |> visitExpression ruleModuleVisitor scopeProvider child node
-                |> runVisitor ruleModuleVisitor.scopeVisitorsOnExit params
 
-        Nothing ->
-            enterAndExitExpression ruleModuleVisitor scopeProvider scope node errorsAndContext
+    else
+        errorsAndContext
 
 
-enterAndExitExpression :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Expression
+visitsDeclarations : ModuleRuleVisitors moduleContext -> Bool
+visitsDeclarations visitors =
+    visitors.declarationVisitorOnEnter /= Nothing || visitors.declarationVisitorOnExit /= Nothing
+
+
+visitsScopes : ModuleRuleVisitors moduleContext -> Bool
+visitsScopes visitors =
+    visitors.scopeVisitorsOnEnter /= Nothing || visitors.scopeVisitorsOnExit /= Nothing
+
+
+visitDeclarationsAndScopes :
+    ScopeProvider
+    -> ModuleRuleVisitors moduleContext
+    -> List (Node Declaration)
     -> ( List (Error {}), moduleContext )
     -> ( List (Error {}), moduleContext )
-enterAndExitExpression ruleModuleVisitor scopeProvider scope node errorsAndContext =
-    errorsAndContext
-        |> runVisitor ruleModuleVisitor.expressionVisitorsOnEnter node
-        |> visitExpressionChildren ruleModuleVisitor scopeProvider scope node
-        |> runVisitor ruleModuleVisitor.expressionVisitorsOnExit node
+visitDeclarationsAndScopes ((ScopeInternal.ScopeProvider { topLevel }) as scopeProvider) visitors declarations errorsAndContext =
+    let
+        topLevel_ : ScopeInternal.Scope
+        topLevel_ =
+            ScopeInternal.Scope topLevel
+    in
+    List.foldl
+        (\((Node _ decl) as node) ( scopes, acc ) ->
+            let
+                visitDeclarationOnly : () -> ( List Scope, ( List (Error {}), moduleContext ) )
+                visitDeclarationOnly () =
+                    ( scopes
+                    , acc
+                        |> runVisitor visitors.declarationVisitorOnEnter node
+                        |> runVisitor visitors.declarationVisitorOnExit node
+                    )
+            in
+            case decl of
+                Declaration.FunctionDeclaration function ->
+                    case scopes of
+                        [] ->
+                            visitDeclarationOnly ()
 
+                        scope :: remainingScopes ->
+                            case
+                                Range.compareLocations
+                                    (Node.range (Node.value function.declaration).expression).start
+                                    (Scope.range scope).end
+                            of
+                                LT ->
+                                    ( remainingScopes
+                                    , acc
+                                        |> runVisitor visitors.declarationVisitorOnEnter node
+                                        |> visitScopesFromScope visitors scopeProvider scope topLevel_
+                                        |> runVisitor visitors.declarationVisitorOnExit node
+                                    )
 
-visitExpressionChildren :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Expression
-    -> ( List (Error {}), moduleContext )
-    -> ( List (Error {}), moduleContext )
-visitExpressionChildren ruleModuleVisitor scopeProvider scope (Node range nodeExpr) errorsAndContext =
-    -- Walk the expression's children in place without allocating an
-    -- intermediate `List (Node Expression)` via `expressionChildren`.
-    -- Pattern-matching once here (vs. once in visitExpression + once
-    -- in expressionChildren) also halves the case-dispatch cost for
-    -- every expression node in the project.
-    case nodeExpr of
-        Expression.Application expressions ->
-            List.foldl (\e v -> visitExpression ruleModuleVisitor scopeProvider scope e v) errorsAndContext expressions
-
-        Expression.ListExpr elements ->
-            List.foldl (\e v -> visitExpression ruleModuleVisitor scopeProvider scope e v) errorsAndContext elements
-
-        Expression.OperatorApplication _ direction left right ->
-            case direction of
-                Infix.Right ->
-                    visitExpression ruleModuleVisitor scopeProvider scope left (visitExpression ruleModuleVisitor scopeProvider scope right errorsAndContext)
+                                _ ->
+                                    visitDeclarationOnly ()
 
                 _ ->
-                    visitExpression ruleModuleVisitor scopeProvider scope right (visitExpression ruleModuleVisitor scopeProvider scope left errorsAndContext)
+                    visitDeclarationOnly ()
+        )
+        ( topLevel.children, errorsAndContext )
+        declarations
+        |> Tuple.second
 
-        Expression.IfBlock cond then_ else_ ->
-            visitExpression ruleModuleVisitor scopeProvider scope else_ (visitExpression ruleModuleVisitor scopeProvider scope then_ (visitExpression ruleModuleVisitor scopeProvider scope cond errorsAndContext))
 
-        Expression.ParenthesizedExpression expr ->
-            visitExpression ruleModuleVisitor scopeProvider scope expr errorsAndContext
-
-        Expression.LetExpression letBlock ->
+visitScopes :
+    ((ScopeInternal.ScopeInfo -> ( List (Error {}), moduleContext ) -> ( List (Error {}), moduleContext ))
+     -> ( List (Error {}), moduleContext )
+     -> scopesToIterateOn
+     -> ( List (Error {}), moduleContext )
+    )
+    -> ModuleRuleVisitors moduleContext
+    -> ScopeProvider
+    -> scopesToIterateOn
+    -> ( List (Error {}), moduleContext )
+    -> ( List (Error {}), moduleContext )
+visitScopes fold visitors scopeProvider scopesToIterateOn errorsAndContext =
+    let
+        (ScopeInternal.ScopeProvider { scopes, topLevel }) =
+            scopeProvider
+    in
+    fold
+        (\scope acc ->
             let
-                letBlockWithRange : Node Expression.LetBlock
-                letBlockWithRange =
-                    Node range letBlock
+                parent : ScopeInternal.ScopeInfo
+                parent =
+                    scope.parentId
+                        |> Maybe.andThen (\parentId -> Dict.get parentId scopes)
+                        |> Maybe.withDefault topLevel
+
+                scopeData : { child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression }
+                scopeData =
+                    { child = ScopeInternal.Scope scope
+                    , parent = ScopeInternal.Scope parent
+                    , scopeProvider = scopeProvider
+                    , node = scope.expression
+                    }
             in
-            visitExpression ruleModuleVisitor
-                scopeProvider
-                scope
-                letBlock.expression
-                (List.foldl (visitLetDeclaration ruleModuleVisitor scopeProvider scope letBlockWithRange) errorsAndContext letBlock.declarations)
-
-        Expression.CaseExpression caseBlock ->
-            let
-                caseBlockWithRange : Node Expression.CaseBlock
-                caseBlockWithRange =
-                    Node range caseBlock
-
-                afterSubject : ( List (Error {}), moduleContext )
-                afterSubject =
-                    visitExpression ruleModuleVisitor scopeProvider scope caseBlock.expression errorsAndContext
-            in
-            List.foldl (visitCaseBranch ruleModuleVisitor scopeProvider scope caseBlockWithRange) afterSubject caseBlock.cases
-
-        Expression.LambdaExpression lambda ->
-            visitExpression ruleModuleVisitor scopeProvider scope lambda.expression errorsAndContext
-
-        Expression.TupledExpression expressions ->
-            List.foldl (\e v -> visitExpression ruleModuleVisitor scopeProvider scope e v) errorsAndContext expressions
-
-        Expression.RecordExpr fields ->
-            List.foldl (\(Node _ ( _, expr )) v -> visitExpression ruleModuleVisitor scopeProvider scope expr v) errorsAndContext fields
-
-        Expression.RecordUpdateExpression _ setters ->
-            List.foldl (\(Node _ ( _, expr )) v -> visitExpression ruleModuleVisitor scopeProvider scope expr v) errorsAndContext setters
-
-        Expression.Negation expr ->
-            visitExpression ruleModuleVisitor scopeProvider scope expr errorsAndContext
-
-        Expression.RecordAccess expr _ ->
-            visitExpression ruleModuleVisitor scopeProvider scope expr errorsAndContext
-
-        _ ->
-            errorsAndContext
+            acc
+                |> runVisitor visitors.scopeVisitorsOnEnter scopeData
+                |> runVisitor visitors.scopeVisitorsOnExit scopeData
+        )
+        errorsAndContext
+        scopesToIterateOn
 
 
-visitLetDeclaration :
+visitScopesFromScope :
     ModuleRuleVisitors moduleContext
     -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Expression.LetBlock
-    -> Node Expression.LetDeclaration
+    -> Scope
+    -> Scope
     -> ( List (Error {}), moduleContext )
     -> ( List (Error {}), moduleContext )
-visitLetDeclaration ruleModuleVisitor scopeProvider scope letBlockWithRange =
-    \((Node _ letDeclaration) as letDeclarationWithRange) errorsAndContext ->
-        let
-            expressionNode : Node Expression
-            expressionNode =
-                case letDeclaration of
-                    Expression.LetFunction function ->
-                        functionToExpression function
-
-                    Expression.LetDestructuring _ expr ->
-                        expr
-        in
-        errorsAndContext
-            |> runVisitor2 ruleModuleVisitor.letDeclarationVisitorOnEnter letBlockWithRange letDeclarationWithRange
-            |> visitExpression ruleModuleVisitor scopeProvider scope expressionNode
-            |> runVisitor2 ruleModuleVisitor.letDeclarationVisitorOnExit letBlockWithRange letDeclarationWithRange
+visitScopesFromScope visitors scopeProvider ((ScopeInternal.Scope { children, expression }) as scope) parentScope errorsAndContext =
+    let
+        scopeData : { child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression }
+        scopeData =
+            { child = scope
+            , parent = parentScope
+            , scopeProvider = scopeProvider
+            , node = expression
+            }
+    in
+    errorsAndContext
+        |> runVisitor visitors.scopeVisitorsOnEnter scopeData
+        |> (\acc -> List.foldl (\s acc_ -> visitScopesFromScope visitors scopeProvider s scope acc_) acc children)
+        |> runVisitor visitors.scopeVisitorsOnExit scopeData
 
 
-visitCaseBranch :
-    ModuleRuleVisitors moduleContext
-    -> ScopeProvider
-    -> ScopeInternal.ScopeInfo
-    -> Node Expression.CaseBlock
-    -> ( Node Pattern, Node Expression )
-    -> ( List (Error {}), moduleContext )
-    -> ( List (Error {}), moduleContext )
-visitCaseBranch ruleModuleVisitor scopeProvider scope caseBlockWithRange =
-    \(( _, caseExpression ) as caseBranch) errorsAndContext ->
-        errorsAndContext
-            |> runVisitor2 ruleModuleVisitor.caseBranchVisitorOnEnter caseBlockWithRange caseBranch
-            |> visitExpression ruleModuleVisitor scopeProvider scope caseExpression
-            |> runVisitor2 ruleModuleVisitor.caseBranchVisitorOnExit caseBlockWithRange caseBranch
+enterNode : ModuleRuleVisitors moduleContext -> ScopeProvider -> AstArray.AstNode -> ( List (Error {}), moduleContext ) -> ( List (Error {}), moduleContext )
+enterNode visitors ((ScopeInternal.ScopeProvider scopeProvider_) as scopeProvider) astNode errorsAndContext =
+    case astNode of
+        AstArray.Decl () decl ->
+            runVisitor visitors.declarationVisitorOnEnter decl errorsAndContext
+
+        AstArray.Scope scopeId _ ->
+            case Dict.get scopeId scopeProvider_.scopes of
+                Nothing ->
+                    errorsAndContext
+
+                Just child ->
+                    let
+                        parent : ScopeInternal.ScopeInfo
+                        parent =
+                            child.parentId
+                                |> Maybe.andThen (\parentId -> Dict.get parentId scopeProvider_.scopes)
+                                |> Maybe.withDefault scopeProvider_.topLevel
+
+                        scopeData : { child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression }
+                        scopeData =
+                            { child = ScopeInternal.Scope child
+                            , parent = ScopeInternal.Scope parent
+                            , scopeProvider = scopeProvider
+                            , node = child.expression
+                            }
+                    in
+                    runVisitor visitors.scopeVisitorsOnEnter scopeData errorsAndContext
+
+        AstArray.Expression () expr ->
+            runVisitor visitors.expressionVisitorsOnEnter expr errorsAndContext
+
+        AstArray.CaseBranch caseBlock caseBranch ->
+            runVisitor2 visitors.caseBranchVisitorOnEnter caseBlock caseBranch errorsAndContext
+
+        AstArray.LetDecl letBlock letBranch ->
+            runVisitor2 visitors.letDeclarationVisitorOnEnter letBlock letBranch errorsAndContext
+
+
+exitNode : ModuleRuleVisitors moduleContext -> ScopeProvider -> AstArray.AstNode -> ( List (Error {}), moduleContext ) -> ( List (Error {}), moduleContext )
+exitNode visitors ((ScopeInternal.ScopeProvider scopeProvider_) as scopeProvider) astNode errorsAndContext =
+    case astNode of
+        AstArray.Decl () decl ->
+            runVisitor visitors.declarationVisitorOnExit decl errorsAndContext
+
+        AstArray.Scope scopeId _ ->
+            case Dict.get scopeId scopeProvider_.scopes of
+                Nothing ->
+                    errorsAndContext
+
+                Just child ->
+                    let
+                        parent : ScopeInternal.ScopeInfo
+                        parent =
+                            child.parentId
+                                |> Maybe.andThen (\parentId -> Dict.get parentId scopeProvider_.scopes)
+                                |> Maybe.withDefault scopeProvider_.topLevel
+
+                        scopeData : { child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression }
+                        scopeData =
+                            { child = ScopeInternal.Scope child
+                            , parent = ScopeInternal.Scope parent
+                            , scopeProvider = scopeProvider
+                            , node = child.expression
+                            }
+                    in
+                    runVisitor visitors.scopeVisitorsOnExit scopeData errorsAndContext
+
+        AstArray.Expression () expr ->
+            runVisitor visitors.expressionVisitorsOnExit expr errorsAndContext
+
+        AstArray.CaseBranch caseBlock caseBranch ->
+            runVisitor2 visitors.caseBranchVisitorOnExit caseBlock caseBranch errorsAndContext
+
+        AstArray.LetDecl letBlock letBranch ->
+            runVisitor2 visitors.letDeclarationVisitorOnExit letBlock letBranch errorsAndContext
 
 
 extractSourceCode : List String -> Range -> String
@@ -7498,7 +7578,7 @@ createModuleVisitorFromProjectVisitorHelp schema raise hidden howToCreateModuleC
                             in
                             raise { cache | moduleContexts = Dict.insert availableData.filePath cacheEntry cache.moduleContexts }
                     in
-                    visitModuleForProjectRule availableData moduleVisitors initialContext
+                    visitModuleForProjectRule availableData (ProjectModule.astArray module_) moduleVisitors initialContext
                         |> toRuleProjectVisitor
                 )
                     |> Just
@@ -7599,12 +7679,6 @@ runFinalModuleEvaluation maybeVisitor errorsAndContext =
 
         Nothing ->
             errorsAndContext
-
-
-functionToExpression : Function -> Node Expression
-functionToExpression function =
-    Node.value function.declaration
-        |> .expression
 
 
 moduleNameNode : Node Module -> Node ModuleName
@@ -8354,6 +8428,7 @@ withSourceCodeExtractor (ContextCreator fn (RequestedData requested)) =
 
 type alias AvailableData =
     { ast : Elm.Syntax.File.File
+    , astArray : AstArray
     , moduleDocumentation : Maybe (Node String)
     , isModuleExposed : Maybe Bool
     , exposed : Exposed
@@ -8406,6 +8481,7 @@ computeAvailableData project docsModule module_ (RequestedData requestedData) =
         availableData : AvailableData
         availableData =
             { ast = ast
+            , astArray = AstArray.build ast.declarations
             , moduleNameLookupTable = moduleNameLookupTable
             , getType = \range -> TypeInference.getType moduleName range (Tuple.first typeInferenceProject) |> getTypeMarker typeInferenceProject
             , scopeProvider = scopeProvider

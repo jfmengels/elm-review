@@ -12,12 +12,12 @@ module Review.Resources.ScopeInternal exposing
 
 import Dict exposing (Dict)
 import Elm.Docs
-import Elm.Syntax.Expression exposing (Expression)
+import Elm.Syntax.Expression as Expression exposing (Expression)
 import Elm.Syntax.Infix exposing (Infix)
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node)
 import Elm.Syntax.Pattern exposing (Pattern)
-import Elm.Syntax.Range as Range exposing (Range)
+import Elm.Syntax.Range exposing (Range)
 import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation)
 import NonEmpty exposing (NonEmpty)
 import Review.Resources.Internal.Bindings exposing (Binding, ImportBinding)
@@ -48,7 +48,7 @@ type alias ScopeInfo =
     { id : ScopeId
     , moduleName : ModuleName
     , parentId : Maybe ScopeId
-    , range : Range
+    , expression : Node Expression
     , origin : ScopeOrigin
     , valueBindings : Dict String Binding
     , parentBindings : List (Dict String Binding)
@@ -101,7 +101,7 @@ empty moduleName =
             { id = 0
             , moduleName = moduleName
             , parentId = Nothing
-            , range = Range.empty
+            , expression = Node.empty Expression.UnitExpr
             , origin = ScopeOrigin.TopLevel
             , valueBindings = Dict.empty
             , parentBindings = []
