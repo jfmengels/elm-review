@@ -5866,7 +5866,7 @@ computeModule params =
         }
 
 
-computeWhatsRequiredToAnalyze : ValidProject -> OpaqueProjectModule -> List RuleProjectVisitor -> ( List RuleModuleVisitor, RequestedData, List RuleProjectVisitor )
+computeWhatsRequiredToAnalyze : ValidProject -> OpaqueProjectModule -> List RuleProjectVisitor -> ( List (AvailableData -> RuleProjectVisitor), RequestedData, List RuleProjectVisitor )
 computeWhatsRequiredToAnalyze project module_ ruleProjectVisitors =
     List.foldl
         (\((RuleProjectVisitor ruleProjectVisitor) as rule) ( with, requestedAcc, without ) ->
@@ -5887,7 +5887,7 @@ computeWhatsRequiredToAnalyze project module_ ruleProjectVisitors =
         ruleProjectVisitors
 
 
-computeModuleWithRuleVisitors : ValidProject -> Elm.Docs.Module -> OpaqueProjectModule -> List RuleModuleVisitor -> RequestedData -> ( ValidProject, List RuleProjectVisitor )
+computeModuleWithRuleVisitors : ValidProject -> Elm.Docs.Module -> OpaqueProjectModule -> List (AvailableData -> RuleProjectVisitor) -> RequestedData -> ( ValidProject, List RuleProjectVisitor )
 computeModuleWithRuleVisitors project docsModule module_ inputRuleModuleVisitors requestedData =
     let
         ( newProject, availableData ) =
@@ -5895,11 +5895,7 @@ computeModuleWithRuleVisitors project docsModule module_ inputRuleModuleVisitors
 
         outputRuleProjectVisitors : List RuleProjectVisitor
         outputRuleProjectVisitors =
-            List.map
-                (\(RuleModuleVisitor fn) ->
-                    fn availableData
-                )
-                inputRuleModuleVisitors
+            List.map (\fn -> fn availableData) inputRuleModuleVisitors
     in
     ( newProject
     , outputRuleProjectVisitors
@@ -6918,7 +6914,7 @@ type alias RuleProjectVisitorOperations =
     , readmeVisitor : Maybe (ValidProject -> Maybe { readmeKey : ReadmeKey, content : String } -> ( List (Error {}), RuleProjectVisitor ))
     , extraFilesVisitor : Maybe (ValidProject -> ExtraFileData -> ( List (Error {}), RuleProjectVisitor ))
     , dependenciesVisitor : Maybe (ValidProject -> { all : Dict String Review.Project.Dependency.Dependency, direct : Dict String Review.Project.Dependency.Dependency } -> ( List (Error {}), RuleProjectVisitor ))
-    , createModuleVisitorFromProjectVisitor : Maybe (ValidProject -> OpaqueProjectModule -> Maybe RuleModuleVisitor)
+    , createModuleVisitorFromProjectVisitor : Maybe (ValidProject -> OpaqueProjectModule -> Maybe (AvailableData -> RuleProjectVisitor))
     , finalProjectEvaluation : Maybe (() -> ( List (Error {}), RuleProjectVisitor ))
     , dataExtractVisitor : ReviewOptionsData -> Dict String Encode.Value -> ( Dict String Encode.Value, RuleProjectVisitor )
     , getErrorsForModule : String -> List (Error {})
@@ -7343,7 +7339,7 @@ createModuleVisitorFromProjectVisitor :
              -> RuleProjectVisitorHidden projectContext
              -> ValidProject
              -> OpaqueProjectModule
-             -> Maybe RuleModuleVisitor
+             -> Maybe (AvailableData -> RuleProjectVisitor)
             )
         , Maybe RequestedData
         )
@@ -7388,7 +7384,7 @@ createModuleVisitorFromProjectVisitorHelp :
     -> ContextCreator projectContext moduleContext
     -> ValidProject
     -> OpaqueProjectModule
-    -> Maybe RuleModuleVisitor
+    -> Maybe (AvailableData -> RuleProjectVisitor)
 createModuleVisitorFromProjectVisitorHelp schema raise hidden howToCreateModuleContext moduleVisitors moduleContextCreator =
     \project module_ ->
         let
@@ -7505,7 +7501,6 @@ createModuleVisitorFromProjectVisitorHelp schema raise hidden howToCreateModuleC
                     visitModuleForProjectRule availableData moduleVisitors initialContext
                         |> toRuleProjectVisitor
                 )
-                    |> RuleModuleVisitor
                     |> Just
 
 
@@ -7517,10 +7512,6 @@ getErrorsForModule cache filePath =
 
         Nothing ->
             []
-
-
-type RuleModuleVisitor
-    = RuleModuleVisitor (AvailableData -> RuleProjectVisitor)
 
 
 runVisitor :
