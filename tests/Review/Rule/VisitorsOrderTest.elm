@@ -19,6 +19,7 @@ type alias Context =
 
 all : Test
 all =
+    -- TODO Add scopes
     Test.describe "Visitor order"
         [ test "should call visitors in a given order" <|
             \() ->
