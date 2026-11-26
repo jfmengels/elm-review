@@ -478,7 +478,7 @@ type alias ModuleRuleVisitors moduleContext =
     , caseBranchVisitorOnExit : Maybe (Node Expression.CaseBlock -> ( Node Pattern, Node Expression ) -> moduleContext -> ( List (Error {}), moduleContext ))
     , scopeVisitorsOnEnter : Maybe ({ child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression } -> moduleContext -> ( List (Error {}), moduleContext ))
     , scopeVisitorsOnExit : Maybe ({ child : Scope, parent : Scope, scopeProvider : ScopeProvider, node : Node Expression } -> moduleContext -> ( List (Error {}), moduleContext ))
-    , finalEvaluationFn : Maybe (moduleContext -> List (Error {}))
+    , finalModuleEvaluation : Maybe (moduleContext -> List (Error {}))
 
     -- Project visitors
     , elmJsonVisitor : Maybe (Maybe Elm.Project.Project -> moduleContext -> moduleContext)
@@ -1366,7 +1366,7 @@ emptyModuleRuleVisitors =
     , caseBranchVisitorOnExit = Nothing
     , scopeVisitorsOnEnter = Nothing
     , scopeVisitorsOnExit = Nothing
-    , finalEvaluationFn = Nothing
+    , finalModuleEvaluation = Nothing
     , elmJsonVisitor = Nothing
     , readmeVisitor = Nothing
     , extraFilesVisitor = Nothing
@@ -3994,14 +3994,14 @@ withFinalModuleEvaluation visitor schema =
             let
                 combinedVisitor : moduleContext -> List (Error {})
                 combinedVisitor =
-                    case visitors.finalEvaluationFn of
+                    case visitors.finalModuleEvaluation of
                         Nothing ->
                             visitor
 
                         Just previousVisitor ->
                             \context -> List.append (visitor context) (previousVisitor context)
             in
-            { visitors | finalEvaluationFn = Just combinedVisitor }
+            { visitors | finalModuleEvaluation = Just combinedVisitor }
         )
         schema
 
@@ -7537,7 +7537,7 @@ createRuleModuleVisitor visitors params toRuleProjectVisitor initialContext =
                 , caseBranchVisitorOnExit = createVisitor2 params raise errorsAndContext visitors.caseBranchVisitorOnExit
                 , scopeVisitorsOnEnter = createVisitor params raise errorsAndContext visitors.scopeVisitorsOnEnter
                 , scopeVisitorsOnExit = createVisitor params raise errorsAndContext visitors.scopeVisitorsOnExit
-                , finalModuleEvaluation = createFinalModuleEvaluationVisitor params raise errorsAndContext visitors.finalEvaluationFn
+                , finalModuleEvaluation = createFinalModuleEvaluationVisitor params raise errorsAndContext visitors.finalModuleEvaluation
                 , toProjectVisitor = \() -> toRuleProjectVisitor errorsAndContext
                 }
     in
