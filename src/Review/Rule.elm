@@ -404,10 +404,10 @@ import Review.Project.ProjectCache as ProjectCache exposing (ProjectCache)
 import Review.Project.ProjectModule as ProjectModule exposing (OpaqueProjectModule)
 import Review.Project.Valid as ValidProject exposing (ValidProject)
 import Review.RequestedData as RequestedData exposing (RequestedData(..))
+import Review.Resources.Compute
 import Review.Resources.DocsModules
 import Review.Resources.ElmCorePrelude
 import Review.Resources.Internal as ModuleNameLookupTableInternal
-import Review.Resources.ModuleNameLookupTable
 import Review.Resources.Scope exposing (Scope)
 import Review.Resources.ScopeInternal as ScopeInternal
 import Review.Resources.ScopeProvider as ScopeProvider exposing (ScopeProvider)
@@ -8572,7 +8572,7 @@ computeAvailableData project docsModule module_ (RequestedData requestedData) =
 
         ( moduleNameLookupTable, scopeProvider, newProjectCache ) =
             if requestedData.moduleNameLookupTable then
-                Review.Resources.ModuleNameLookupTable.compute moduleName module_ projectCache
+                Review.Resources.Compute.compute moduleName module_ projectCache
 
             else
                 ( ModuleNameLookupTableInternal.empty moduleName

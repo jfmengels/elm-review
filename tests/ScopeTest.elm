@@ -11,9 +11,9 @@ import Review.Project.ProjectModule as ProjectModule exposing (OpaqueProjectModu
 import Review.Project.Valid as ValidProject
 import Review.Resources.Binding as Binding
 import Review.Resources.BindingId as BindingId
+import Review.Resources.Compute as Compute
 import Review.Resources.ImportBinding as ImportBinding
 import Review.Resources.Internal.Bindings exposing (Binding)
-import Review.Resources.ModuleNameLookupTable as ModuleNameLookupTable
 import Review.Resources.Reference as Reference exposing (Reference)
 import Review.Resources.Scope as Scope
 import Review.Resources.ScopeInternal as Internal exposing (Scope(..), ScopeInfo)
@@ -636,7 +636,7 @@ getScopeProvider source =
             ProjectModule.moduleName module_
 
         ( _, scopeProvider, projectCache ) =
-            ModuleNameLookupTable.compute moduleName
+            Compute.compute moduleName
                 module_
                 { dependencies = ValidProject.computeDependencies (Project.directDependencies Review.Test.Dependencies.projectWithElmCore)
                 , elmJsonContentHash = Nothing
@@ -646,7 +646,7 @@ getScopeProvider source =
                 }
 
         ( _, scopeProviderOnReRun, _ ) =
-            ModuleNameLookupTable.compute moduleName module_ projectCache
+            Compute.compute moduleName module_ projectCache
     in
     if scopeProvider == scopeProviderOnReRun then
         runChecks scopeProvider

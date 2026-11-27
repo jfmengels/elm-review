@@ -1,4 +1,4 @@
-module Review.Resources.ModuleNameLookupTable exposing (compute)
+module Review.Resources.Compute exposing (compute)
 
 import Dict exposing (Dict)
 import Elm.Docs
@@ -1148,7 +1148,7 @@ expressionEnterVisitor ((Node nodeRange expr) as node) context =
                                         [] ->
                                             acc
 
-                                        _ ->
+                                        _ :: _ ->
                                             let
                                                 ( scopeId, scopeIdCounter_ ) =
                                                     ScopeId.new acc.scopeIdCounter
