@@ -270,7 +270,7 @@ getNonPublicConstructors isModuleExposed exposesAll exposed moduleContext =
                         exposed
             in
             Dict.filter
-                (\( _, typeName ) _ ->
+                (\( typeName, _ ) _ ->
                     not (Set.member typeName exposedCustomTypes)
                 )
                 moduleContext.customTypeArgs
@@ -366,7 +366,7 @@ declarationVisitor (Node _ node) context =
                     List.foldl
                         (\(Node _ constructor) acc ->
                             Dict.insert
-                                ( Node.value constructor.name, Node.value typeDeclaration.name )
+                                ( Node.value typeDeclaration.name, Node.value constructor.name )
                                 { nameRange = Node.range constructor.name
                                 , args = createArguments context.lookupTable constructor.arguments
                                 }
@@ -1106,7 +1106,7 @@ finalEvaluationForSingleModule :
     -> List (Error { useErrorForModule : () })
 finalEvaluationForSingleModule context customTypesNotToReport constructorsNotToReport moduleName { moduleKey, constructors } previousErrors =
     Dict.foldl
-        (\( constructorName, typeName ) { nameRange, args } acc ->
+        (\( typeName, constructorName ) { nameRange, args } acc ->
             if
                 Set.member ( typeName, moduleName ) customTypesNotToReport
                     || Set.member ( constructorName, moduleName ) constructorsNotToReport
