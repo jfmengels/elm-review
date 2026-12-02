@@ -2836,7 +2836,7 @@ withScopeVisitor :
 withScopeVisitor visitor schema =
     mapVisitorsAndRequestedData
         (\visitors -> { visitors | scopeVisitorsOnEnter = Just (combineVisitors visitor visitors.scopeVisitorsOnEnter) })
-        (\(RequestedData requestedData) -> { requestedData | moduleNameLookupTable = True })
+        (\(RequestedData requestedData) -> { requestedData | scopes = True })
         schema
 
 
@@ -2849,7 +2849,7 @@ withScopeExitVisitor :
 withScopeExitVisitor visitor schema =
     mapVisitorsAndRequestedData
         (\visitors -> { visitors | scopeVisitorsOnExit = Just (combineVisitors visitor visitors.scopeVisitorsOnExit) })
-        (\(RequestedData requestedData) -> { requestedData | moduleNameLookupTable = True })
+        (\(RequestedData requestedData) -> { requestedData | scopes = True })
         schema
 
 
@@ -8094,7 +8094,7 @@ withScopes :
 withScopes (ContextCreator fn (RequestedData requested)) =
     ContextCreator
         (\data isFileIgnored isFileFixable -> fn data isFileIgnored isFileFixable data.scopeProvider)
-        (RequestedData { requested | moduleNameLookupTable = True })
+        (RequestedData { requested | scopes = True })
 
 
 {-| Request the `docs.json` for every module imported by the current module,
@@ -8469,7 +8469,7 @@ computeAvailableData project docsModule module_ (RequestedData requestedData) =
             ValidProject.projectCache project
 
         ( moduleNameLookupTable, scopeProvider, newProjectCache ) =
-            if requestedData.moduleNameLookupTable then
+            if requestedData.moduleNameLookupTable || requestedData.scopes then
                 Review.Resources.Compute.compute moduleName module_ projectCache
 
             else

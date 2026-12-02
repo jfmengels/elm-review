@@ -29,6 +29,7 @@ type RequestedData
 
 type alias Data =
     { moduleNameLookupTable : Bool
+    , scopes : Bool
     , types : Bool
     , sourceCodeExtractor : Bool
     , exposed : Bool
@@ -44,6 +45,7 @@ none : RequestedData
 none =
     RequestedData
         { moduleNameLookupTable = False
+        , scopes = False
         , types = False
         , sourceCodeExtractor = False
         , exposed = False
@@ -72,6 +74,7 @@ types (RequestedData requestedData) =
 moduleDocsDerivatives : RequestedData -> Bool
 moduleDocsDerivatives (RequestedData requestedData) =
     requestedData.moduleNameLookupTable
+        || requestedData.scopes
         || requestedData.exposed
         || requestedData.moduleDocs
         || requestedData.constructorToType
@@ -96,6 +99,7 @@ combineJust : RequestedData -> RequestedData -> RequestedData
 combineJust (RequestedData a) (RequestedData b) =
     RequestedData
         { moduleNameLookupTable = a.moduleNameLookupTable || b.moduleNameLookupTable
+        , scopes = a.scopes || b.scopes
         , types = a.types || b.types
         , sourceCodeExtractor = a.sourceCodeExtractor || b.sourceCodeExtractor
         , exposed = a.exposed || b.exposed
