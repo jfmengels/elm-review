@@ -1081,16 +1081,35 @@ registerFunctionCallReference fnName fnRange arguments context =
 
 finalEvaluation : ProjectContext -> List (Error { useErrorForModule : () })
 finalEvaluation context =
-    Dict.foldl (finalEvaluationForSingleModule context) [] context.constructorsPerModule
+    let
+        customTypesNotToReport : Set ( TypeName, ModuleName )
+        customTypesNotToReport =
+            context.customTypesNotToReport
+
+        constructorsNotToReport : Set ( ConstructorName, ModuleName )
+        constructorsNotToReport =
+            context.constructorsNotToReport
+    in
+    Dict.foldl
+        (finalEvaluationForSingleModule context customTypesNotToReport constructorsNotToReport)
+        []
+        context.constructorsPerModule
 
 
-finalEvaluationForSingleModule : ProjectContext -> ModuleName -> ModuleConstructors -> List (Error { useErrorForModule : () }) -> List (Error { useErrorForModule : () })
-finalEvaluationForSingleModule context moduleName { moduleKey, constructors } previousErrors =
+finalEvaluationForSingleModule :
+    ProjectContext
+    -> Set ( TypeName, ModuleName )
+    -> Set ( ConstructorName, ModuleName )
+    -> ModuleName
+    -> ModuleConstructors
+    -> List (Error { useErrorForModule : () })
+    -> List (Error { useErrorForModule : () })
+finalEvaluationForSingleModule context customTypesNotToReport constructorsNotToReport moduleName { moduleKey, constructors } previousErrors =
     Dict.foldl
         (\( constructorName, typeName ) { nameRange, args } acc ->
             if
-                Set.member ( typeName, moduleName ) context.customTypesNotToReport
-                    || Set.member ( constructorName, moduleName ) context.constructorsNotToReport
+                Set.member ( typeName, moduleName ) customTypesNotToReport
+                    || Set.member ( constructorName, moduleName ) constructorsNotToReport
             then
                 acc
 
