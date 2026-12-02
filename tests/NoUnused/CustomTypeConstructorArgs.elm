@@ -1084,32 +1084,43 @@ finalEvaluation context =
     let
         customTypesNotToReport : Set ( TypeName, ModuleName )
         customTypesNotToReport =
-            context.customTypesNotToReport
+            Set.foldl
+                (\( constructorName, moduleName ) set ->
+                    case Dict.get moduleName context.constructorsPerModule of
+                        Just x ->
+                            List.foldl Set.insert set (getTypes context moduleName constructorName)
 
-        constructorsNotToReport : Set ( ConstructorName, ModuleName )
-        constructorsNotToReport =
-            context.constructorsNotToReport
+                        Nothing ->
+                            set
+                )
+                context.customTypesNotToReport
+                context.constructorsNotToReport
     in
     Dict.foldl
-        (finalEvaluationForSingleModule context customTypesNotToReport constructorsNotToReport)
+        (finalEvaluationForSingleModule context customTypesNotToReport)
         []
         context.constructorsPerModule
+
+
+getTypes : ProjectContext -> ModuleName -> ConstructorName -> List ( TypeName, ModuleName )
+getTypes context moduleName constructorName =
+    -- TODO Store a dict associating a constructor name to the types it contains
+    []
 
 
 finalEvaluationForSingleModule :
     ProjectContext
     -> Set ( TypeName, ModuleName )
-    -> Set ( ConstructorName, ModuleName )
     -> ModuleName
     -> ModuleConstructors
     -> List (Error { useErrorForModule : () })
     -> List (Error { useErrorForModule : () })
-finalEvaluationForSingleModule context customTypesNotToReport constructorsNotToReport moduleName { moduleKey, constructors } previousErrors =
+finalEvaluationForSingleModule context customTypesNotToReport moduleName { moduleKey, constructors } previousErrors =
     Dict.foldl
         (\( typeName, constructorName ) { nameRange, args } acc ->
             if
                 Set.member ( typeName, moduleName ) customTypesNotToReport
-                    || Set.member ( constructorName, moduleName ) constructorsNotToReport
+                    || Set.member ( constructorName, moduleName ) context.constructorsNotToReport
             then
                 acc
 
