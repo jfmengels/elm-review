@@ -1082,6 +1082,8 @@ registerFunctionCallReference fnName fnRange arguments context =
 finalEvaluation : ProjectContext -> List (Error { useErrorForModule : () })
 finalEvaluation context =
     let
+        -- TODO Re-iterate over the original context.customTypesNotToReport
+        -- to not report the types referenced by those types
         customTypesNotToReport : Set ( TypeName, ModuleName )
         customTypesNotToReport =
             Set.foldl
