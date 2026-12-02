@@ -8470,7 +8470,7 @@ computeAvailableData project docsModule module_ (RequestedData requestedData) =
 
         ( moduleNameLookupTable, scopeProvider, newProjectCache ) =
             if requestedData.moduleNameLookupTable || requestedData.scopes then
-                Review.Resources.Compute.compute moduleName module_ projectCache
+                Review.Resources.Compute.compute requestedData.moduleNameLookupTable moduleName module_ projectCache
 
             else
                 ( ModuleNameLookupTableInternal.empty moduleName

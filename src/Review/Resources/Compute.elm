@@ -52,8 +52,8 @@ type alias Context =
     }
 
 
-compute : ModuleName -> OpaqueProjectModule -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider, ProjectCache )
-compute moduleName module_ projectCache =
+compute : Bool -> ModuleName -> OpaqueProjectModule -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider, ProjectCache )
+compute computeLookupTable moduleName module_ projectCache =
     -- Caching layer. Real computation is in computeHelp
     let
         {- This will be used as the cache key in terms of the imports.
@@ -88,7 +88,7 @@ compute moduleName module_ projectCache =
         Nothing ->
             let
                 ( lookupTable, scopeProvider ) =
-                    computeHelp moduleName (ProjectModule.astArray module_) (ProjectModule.ast module_) projectCache
+                    computeHelp computeLookupTable moduleName (ProjectModule.astArray module_) (ProjectModule.ast module_) projectCache
             in
             ( lookupTable
             , scopeProvider
@@ -122,8 +122,8 @@ reuseFromCache cacheKey moduleName lookupTables =
             Nothing
 
 
-computeHelp : ModuleName -> AstArray -> Elm.Syntax.File.File -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider )
-computeHelp moduleName astArray moduleAst projectCache =
+computeHelp : Bool -> ModuleName -> AstArray -> Elm.Syntax.File.File -> ProjectCache -> ( ModuleNameLookupTable, ScopeProvider )
+computeHelp computeLookupTable moduleName astArray moduleAst projectCache =
     let
         modules : Dict ModuleName Elm.Docs.Module
         modules =
@@ -152,7 +152,7 @@ computeHelp moduleName astArray moduleAst projectCache =
         moduleContext : Context
         moduleContext =
             AstArray.visit astArray
-                enterNode
+                (\cell context -> enterNode computeLookupTable cell context)
                 exitNode
                 baseModuleContext
 
@@ -398,11 +398,11 @@ createScope { id, parent, expression, origin, bindings } =
     }
 
 
-enterNode : AstArray.AstNode -> Context -> Context
-enterNode astNode context =
+enterNode : Bool -> AstArray.AstNode -> Context -> Context
+enterNode computeLookupTable astNode context =
     case astNode of
         AstArray.Decl () decl ->
-            declarationEnterVisitor decl context
+            declarationEnterVisitor computeLookupTable decl context
 
         AstArray.Scope scopeId scopeOrigin ->
             case bindingsForOrigin scopeOrigin context.bindingIdCounter of
@@ -427,7 +427,7 @@ enterNode astNode context =
                     }
 
         AstArray.Expression () expr ->
-            expressionEnterVisitor expr context
+            expressionEnterVisitor computeLookupTable expr context
 
         AstArray.CaseBranch _ _ ->
             context
@@ -957,8 +957,8 @@ isPlainRecordType type_ =
             False
 
 
-declarationEnterVisitor : Node Declaration -> Context -> Context
-declarationEnterVisitor (Node nodeRange node) context =
+declarationEnterVisitor : Bool -> Node Declaration -> Context -> Context
+declarationEnterVisitor computeLookupTable (Node nodeRange node) context =
     case node of
         Declaration.FunctionDeclaration function ->
             let
@@ -966,11 +966,11 @@ declarationEnterVisitor (Node nodeRange node) context =
                     function.declaration
             in
             context
-                |> collectModuleNamesFromPattern arguments
+                |> collectModuleNamesFromPattern computeLookupTable arguments
                 |> (\ctx ->
                         case function.signature of
                             Just (Node _ signature) ->
-                                collectModuleNamesFromTypeAnnotation
+                                collectModuleNamesFromTypeAnnotation computeLookupTable
                                     [ signature.typeAnnotation ]
                                     ctx
 
@@ -981,16 +981,16 @@ declarationEnterVisitor (Node nodeRange node) context =
         Declaration.CustomTypeDeclaration { constructors } ->
             List.foldl
                 (\(Node _ constructor) ctx ->
-                    collectModuleNamesFromTypeAnnotation constructor.arguments ctx
+                    collectModuleNamesFromTypeAnnotation computeLookupTable constructor.arguments ctx
                 )
                 context
                 constructors
 
         Declaration.AliasDeclaration { typeAnnotation } ->
-            collectModuleNamesFromTypeAnnotation [ typeAnnotation ] context
+            collectModuleNamesFromTypeAnnotation computeLookupTable [ typeAnnotation ] context
 
         Declaration.PortDeclaration signature ->
-            collectModuleNamesFromTypeAnnotation [ signature.typeAnnotation ] context
+            collectModuleNamesFromTypeAnnotation computeLookupTable [ signature.typeAnnotation ] context
 
         Declaration.InfixDeclaration signature ->
             let
@@ -1053,47 +1053,52 @@ collectNamesFromPattern patternsToVisit (( bindings, bindingIdCounter ) as acc) 
             acc
 
 
-collectModuleNamesFromPattern : List (Node Pattern) -> Context -> Context
-collectModuleNamesFromPattern patternsToVisit context =
+collectModuleNamesFromPattern : Bool -> List (Node Pattern) -> Context -> Context
+collectModuleNamesFromPattern computeLookupTable patternsToVisit context =
     case patternsToVisit of
         ((Node range pattern) as node) :: restOfPatternsToVisit ->
             case pattern of
                 Pattern.NamedPattern { moduleName, name } subPatterns ->
-                    collectModuleNamesFromPattern
+                    collectModuleNamesFromPattern computeLookupTable
                         (List.append subPatterns restOfPatternsToVisit)
                         (addValueReference moduleName
                             name
                             range
                             (ScopeInternal.Pattern node)
-                            { context
-                                | lookupTable = Builder.add range (moduleNameForValue context name moduleName) context.lookupTable
-                            }
+                            (if computeLookupTable then
+                                { context
+                                    | lookupTable = Builder.add range (moduleNameForValue context name moduleName) context.lookupTable
+                                }
+
+                             else
+                                context
+                            )
                         )
 
                 Pattern.UnConsPattern left right ->
-                    collectModuleNamesFromPattern (left :: right :: restOfPatternsToVisit) context
+                    collectModuleNamesFromPattern computeLookupTable (left :: right :: restOfPatternsToVisit) context
 
                 Pattern.TuplePattern subPatterns ->
-                    collectModuleNamesFromPattern (List.append subPatterns restOfPatternsToVisit) context
+                    collectModuleNamesFromPattern computeLookupTable (List.append subPatterns restOfPatternsToVisit) context
 
                 Pattern.ParenthesizedPattern subPattern ->
-                    collectModuleNamesFromPattern (subPattern :: restOfPatternsToVisit) context
+                    collectModuleNamesFromPattern computeLookupTable (subPattern :: restOfPatternsToVisit) context
 
                 Pattern.AsPattern subPattern _ ->
-                    collectModuleNamesFromPattern (subPattern :: restOfPatternsToVisit) context
+                    collectModuleNamesFromPattern computeLookupTable (subPattern :: restOfPatternsToVisit) context
 
                 Pattern.ListPattern subPatterns ->
-                    collectModuleNamesFromPattern (List.append subPatterns restOfPatternsToVisit) context
+                    collectModuleNamesFromPattern computeLookupTable (List.append subPatterns restOfPatternsToVisit) context
 
                 _ ->
-                    collectModuleNamesFromPattern restOfPatternsToVisit context
+                    collectModuleNamesFromPattern computeLookupTable restOfPatternsToVisit context
 
         [] ->
             context
 
 
-expressionEnterVisitor : Node Expression -> Context -> Context
-expressionEnterVisitor ((Node nodeRange expr) as node) context =
+expressionEnterVisitor : Bool -> Node Expression -> Context -> Context
+expressionEnterVisitor computeLookupTable ((Node nodeRange expr) as node) context =
     case expr of
         Expression.LetExpression letExpression ->
             List.foldl
@@ -1103,62 +1108,82 @@ expressionEnterVisitor ((Node nodeRange expr) as node) context =
                             case function.signature of
                                 Just (Node _ signature) ->
                                     ctx
-                                        |> collectModuleNamesFromPattern (Node.value function.declaration).arguments
-                                        |> collectModuleNamesFromTypeAnnotation [ signature.typeAnnotation ]
+                                        |> collectModuleNamesFromPattern computeLookupTable (Node.value function.declaration).arguments
+                                        |> collectModuleNamesFromTypeAnnotation computeLookupTable [ signature.typeAnnotation ]
 
                                 Nothing ->
-                                    collectModuleNamesFromPattern (Node.value function.declaration).arguments ctx
+                                    collectModuleNamesFromPattern computeLookupTable (Node.value function.declaration).arguments ctx
 
                         Expression.LetDestructuring pattern _ ->
-                            collectModuleNamesFromPattern [ pattern ] ctx
+                            collectModuleNamesFromPattern computeLookupTable [ pattern ] ctx
                 )
                 context
                 letExpression.declarations
 
         Expression.CaseExpression caseBlock ->
-            collectModuleNamesFromPattern (List.map Tuple.first caseBlock.cases) context
+            collectModuleNamesFromPattern computeLookupTable (List.map Tuple.first caseBlock.cases) context
 
         Expression.FunctionOrValue moduleName name ->
-            { context
-                | lookupTable =
-                    Builder.add
-                        nodeRange
-                        (moduleNameForValue context name moduleName)
-                        context.lookupTable
-            }
+            (if computeLookupTable then
+                { context
+                    | lookupTable =
+                        Builder.add
+                            nodeRange
+                            (moduleNameForValue context name moduleName)
+                            context.lookupTable
+                }
+
+             else
+                context
+            )
                 |> addValueReference moduleName name nodeRange (ScopeInternal.Expression node)
 
         Expression.RecordUpdateExpression (Node range name) _ ->
-            { context
-                | lookupTable =
-                    Builder.add
-                        range
-                        (moduleNameForValue context name [])
-                        context.lookupTable
-            }
+            (if computeLookupTable then
+                { context
+                    | lookupTable =
+                        Builder.add
+                            range
+                            (moduleNameForValue context name [])
+                            context.lookupTable
+                }
+
+             else
+                context
+            )
                 |> addValueReference [] name range (ScopeInternal.Expression node)
 
         Expression.LambdaExpression { args } ->
-            collectModuleNamesFromPattern args context
+            collectModuleNamesFromPattern computeLookupTable args context
 
         Expression.PrefixOperator op ->
-            { context
-                | lookupTable =
-                    Builder.add
-                        nodeRange
-                        (moduleNameForValue context op [])
-                        context.lookupTable
-            }
+            (if computeLookupTable then
+                { context
+                    | lookupTable =
+                        Builder.add
+                            nodeRange
+                            (moduleNameForValue context op [])
+                            context.lookupTable
+                }
+
+             else
+                context
+            )
                 |> addValueReference [] op nodeRange (ScopeInternal.Expression node)
 
         Expression.OperatorApplication op _ _ _ ->
-            { context
-                | lookupTable =
-                    Builder.add
-                        nodeRange
-                        (moduleNameForValue context op [])
-                        context.lookupTable
-            }
+            (if computeLookupTable then
+                { context
+                    | lookupTable =
+                        Builder.add
+                            nodeRange
+                            (moduleNameForValue context op [])
+                            context.lookupTable
+                }
+
+             else
+                context
+            )
                 -- TODO Figure out exact position of operator
                 |> addValueReference [] op nodeRange (ScopeInternal.Expression node)
 
@@ -1166,40 +1191,45 @@ expressionEnterVisitor ((Node nodeRange expr) as node) context =
             context
 
 
-collectModuleNamesFromTypeAnnotation : List (Node TypeAnnotation) -> Context -> Context
-collectModuleNamesFromTypeAnnotation typeAnnotationsToVisit context =
+collectModuleNamesFromTypeAnnotation : Bool -> List (Node TypeAnnotation) -> Context -> Context
+collectModuleNamesFromTypeAnnotation computeLookupTable typeAnnotationsToVisit context =
     case typeAnnotationsToVisit of
         ((Node nodeRange typeAnnotationNode) as node) :: remainingTypeAnnotationsToVisit ->
             case typeAnnotationNode of
                 TypeAnnotation.Typed (Node range ( moduleName, name )) args ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         (List.append args remainingTypeAnnotationsToVisit)
-                        ({ context | lookupTable = Builder.add range (moduleNameForType context name moduleName) context.lookupTable }
+                        ((if computeLookupTable then
+                            { context | lookupTable = Builder.add range (moduleNameForType context name moduleName) context.lookupTable }
+
+                          else
+                            context
+                         )
                             |> addTypeReference moduleName name nodeRange node
                         )
 
                 TypeAnnotation.Tupled nodes ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         (List.append nodes remainingTypeAnnotationsToVisit)
                         context
 
                 TypeAnnotation.Record fields ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         (ListExtra.orderIndependentMapAppend (\(Node _ ( _, value )) -> value) fields remainingTypeAnnotationsToVisit)
                         context
 
                 TypeAnnotation.GenericRecord _ (Node _ fields) ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         (ListExtra.orderIndependentMapAppend (\(Node _ ( _, value )) -> value) fields remainingTypeAnnotationsToVisit)
                         context
 
                 TypeAnnotation.FunctionTypeAnnotation left right ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         (left :: right :: remainingTypeAnnotationsToVisit)
                         context
 
                 _ ->
-                    collectModuleNamesFromTypeAnnotation
+                    collectModuleNamesFromTypeAnnotation computeLookupTable
                         remainingTypeAnnotationsToVisit
                         context
 

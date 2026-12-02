@@ -636,7 +636,8 @@ getScopeProvider source =
             ProjectModule.moduleName module_
 
         ( _, scopeProvider, projectCache ) =
-            Compute.compute moduleName
+            Compute.compute False
+                moduleName
                 module_
                 { dependencies = ValidProject.computeDependencies (Project.directDependencies Review.Test.Dependencies.projectWithElmCore)
                 , elmJsonContentHash = Nothing
@@ -646,7 +647,7 @@ getScopeProvider source =
                 }
 
         ( _, scopeProviderOnReRun, _ ) =
-            Compute.compute moduleName module_ projectCache
+            Compute.compute False moduleName module_ projectCache
     in
     if scopeProvider == scopeProviderOnReRun then
         runChecks scopeProvider
