@@ -14,9 +14,7 @@ the `elm.json` file, the project modules and the project dependencies.
 
 import Dict exposing (Dict)
 import Elm.Project
-import Elm.Syntax.File
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node(..))
 import Path
 import Review.Cache.ContentHash exposing (ContentHash)
 import Review.FilePath exposing (FilePath)
@@ -112,11 +110,11 @@ addModuleToGraph module_ maybeExistingModule moduleIds edgeChanges =
             let
                 previousFileImports : Set ModuleName
                 previousFileImports =
-                    importedModulesSet (ProjectModule.ast existingModule)
+                    Set.fromList (ProjectModule.importedModules existingModule)
 
                 newFileImports : Set ModuleName
                 newFileImports =
-                    importedModulesSet (ProjectModule.ast module_)
+                    Set.fromList (ProjectModule.importedModules module_)
 
                 addedImports : Set ModuleName
                 addedImports =
@@ -175,17 +173,17 @@ addModuleToGraph module_ maybeExistingModule moduleIds edgeChanges =
             let
                 ( edgeChangesForFile, newModuleIds ) =
                     List.foldl
-                        (\(Node _ import_) ( edges, ids ) ->
+                        (\moduleName ( edges, ids ) ->
                             let
                                 ( importedModuleId, newIds ) =
-                                    ModuleIds.addAndGet (Node.value import_.moduleName) ids
+                                    ModuleIds.addAndGet moduleName ids
                             in
                             ( { edge = Graph.Edge importedModuleId moduleId, insert = True } :: edges
                             , newIds
                             )
                         )
                         ( [], moduleIds )
-                        (ProjectModule.ast module_).imports
+                        (ProjectModule.importedModules module_)
             in
             { moduleIds = newModuleIds
             , edgeChanges =
@@ -219,13 +217,3 @@ removeModuleFromGraph moduleId moduleGraph edgeChanges =
 
         Nothing ->
             edgeChanges
-
-
-importedModulesSet : Elm.Syntax.File.File -> Set ModuleName
-importedModulesSet ast =
-    List.foldl
-        (\(Node _ { moduleName }) set ->
-            Set.insert (Node.value moduleName) set
-        )
-        Set.empty
-        ast.imports

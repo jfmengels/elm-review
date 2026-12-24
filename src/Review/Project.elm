@@ -1,6 +1,6 @@
 module Review.Project exposing
     ( Project, new
-    , ProjectModule, addModule, addParsedModule
+    , ProjectModule, addModule, addParsedModule, addLazilyParsedModule
     , removeModule
     , getModuleByPath, modules, modulesThatFailedToParse
     , addElmJson, elmJson
@@ -31,7 +31,7 @@ does not look at project information (like the `elm.json`, dependencies, ...).
 
 ## Elm modules
 
-@docs ProjectModule, addModule, addParsedModule
+@docs ProjectModule, addModule, addParsedModule, addLazilyParsedModule
 @docs removeModule
 @docs getModuleByPath, modules, modulesThatFailedToParse
 
@@ -170,27 +170,81 @@ addModule { path, source } ((Internal.Project p) as project) =
 {-| Add an already parsed module to the project. This module will then be analyzed by the rules.
 -}
 addParsedModule : { path : String, source : String, ast : Elm.Syntax.File.File } -> Project -> Project
-addParsedModule { path, source, ast } (Internal.Project project) =
+addParsedModule { path, source, ast } project =
+    addModuleHelp
+        path
+        (ast.moduleDefinition
+            |> Node.value
+            |> Elm.Syntax.Module.moduleName
+        )
+        (\params ->
+            ProjectModule.create
+                { path = params.path
+                , source = source
+                , ast = ast
+                , isInSourceDirectories = params.isInSourceDirectories
+                , moduleId = params.moduleId
+                }
+        )
+        project
+
+
+{-| Add an already parsed module to the project, without keeping its AST in memory. This module will then be analyzed by the rules.
+
+This is the same as [`addParsedModule`](#addParsedModule), except that the AST is only computed when `elm-review` needs it to
+analyze the module, and gets forgotten afterwards. In large projects, the ASTs take a lot more memory than the rest,
+so prefer this function if you can get the AST from a more compact form, such as a JSON string.
+
+`ast` may be called several times, and needs to always return the AST for the given source code.
+`moduleName` and `importedModules` need to be the ones found in that AST.
+
+-}
+addLazilyParsedModule :
+    { path : String
+    , source : String
+    , moduleName : List String
+    , importedModules : List (List String)
+    , ast : () -> Elm.Syntax.File.File
+    }
+    -> Project
+    -> Project
+addLazilyParsedModule { path, source, moduleName, importedModules, ast } project =
+    addModuleHelp
+        path
+        moduleName
+        (\params ->
+            ProjectModule.createLazy
+                { path = params.path
+                , source = source
+                , getAst = ast
+                , moduleName = moduleName
+                , importedModules = importedModules
+                , isInSourceDirectories = params.isInSourceDirectories
+                , moduleId = params.moduleId
+                }
+        )
+        project
+
+
+addModuleHelp :
+    String
+    -> ModuleName
+    -> ({ path : FilePath, isInSourceDirectories : Bool, moduleId : ModuleId } -> OpaqueProjectModule)
+    -> Project
+    -> Project
+addModuleHelp path moduleName createModule (Internal.Project project) =
     let
         osAgnosticPath : FilePath
         osAgnosticPath =
             Path.makeOSAgnostic path
-
-        moduleName : ModuleName
-        moduleName =
-            ast.moduleDefinition
-                |> Node.value
-                |> Elm.Syntax.Module.moduleName
 
         ( moduleId, moduleIds ) =
             ModuleIds.addAndGet moduleName project.moduleIds
 
         module_ : OpaqueProjectModule
         module_ =
-            ProjectModule.create
+            createModule
                 { path = osAgnosticPath
-                , source = source
-                , ast = ast
                 , isInSourceDirectories = List.any (\dir -> String.startsWith dir osAgnosticPath) project.sourceDirectories
                 , moduleId = moduleId
                 }

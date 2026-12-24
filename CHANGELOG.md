@@ -6,6 +6,7 @@
 - Added [`Review.Rule.withIsModuleExposed`].
 - Added [`Review.Rule.withContextFromImportedModulesIncludingIndirect`].
 - Added [`Review.Project.getModuleByPath`].
+- Added [`Review.Project.addLazilyParsedModule`], to avoid keeping the AST of every module in memory.
 - Fixed an issue where changes to `elm.json` (through an automatic fix or in watch mode) would get ignored, yielding incorrect results.
 - Fixed an issue where `ModuleNameLookupTable` would sometimes yield an incorrect confuse type constructors for type aliases in expressions.
 - When Elm files are syntactically incorrect, there is now a single global error reported listing the files, instead of one error per file.  
@@ -305,6 +306,7 @@ This release contains HUGE performance updates. `elm-review` should now run quit
 [`Review.Rule.errorFixFailure`]: https://package.elm-lang.org/packages/jfmengels/elm-review/latest/Review-Rule#errorFixFailure
 [`Review.Test.ignoredFilesImpactResults`]: https://package.elm-lang.org/packages/jfmengels/elm-review/latest/Review-Test#ignoredFilesImpactResults
 [`Review.Project.getModuleByPath`]: https://package.elm-lang.org/packages/jfmengels/elm-review/latest/Review-Project#getModuleByPath
+[`Review.Project.addLazilyParsedModule`]: https://package.elm-lang.org/packages/jfmengels/elm-review/latest/Review-Project#addLazilyParsedModule
 
 [Unreleased]: https://github.com/jfmengels/elm-review/compare/v2.16.6...HEAD
 [2.16.6]: https://github.com/jfmengels/elm-review/releases/tag/2.16.6

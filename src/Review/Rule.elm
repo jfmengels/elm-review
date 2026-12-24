@@ -5633,8 +5633,13 @@ computeWhatsRequiredToAnalyze project module_ ruleProjectVisitors =
 
 
 computeModuleWithRuleVisitors : ValidProject -> OpaqueProjectModule -> List (AvailableData -> RuleModuleVisitor) -> RequestedData -> List RuleProjectVisitor -> ( ValidProject, List RuleProjectVisitor )
-computeModuleWithRuleVisitors initialProject module_ inputRuleModuleVisitors (RequestedData requestedData) rulesNotToRun =
+computeModuleWithRuleVisitors initialProject unloadedModule inputRuleModuleVisitors (RequestedData requestedData) rulesNotToRun =
     let
+        module_ : OpaqueProjectModule
+        module_ =
+            -- Get the AST once, and only keep it for the duration of the visit of this module.
+            ProjectModule.load unloadedModule
+
         { moduleNameLookupTable, exposed, project } =
             computeModuleNameLookupTable requestedData initialProject module_
 
