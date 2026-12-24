@@ -1,6 +1,5 @@
 module Review.ModuleNameLookupTable.Internal exposing (ModuleNameLookupTable(..), empty, fromList, toRangeLike)
 
-import Bitwise
 import Dict exposing (Dict)
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Range exposing (Range)
@@ -39,11 +38,14 @@ toRangeLike { start, end } =
     --       Int
     --
     --   toRangeLike { start } =
-    --       Bitwise.shiftLeftBy 16 start.row + start.colum
+    --       start.row * 65536 + start.column
     --
     -- Unfortunately with v7 this is not possible, because we do not have the position of the
     -- operator with `Expression.OperatorApplication`, creating a collision when looking for the
     -- module name for `+` in `a + b`, as that conflicts with the position for `a`.
-    ( Bitwise.shiftLeftBy 16 start.row + start.column
-    , Bitwise.shiftLeftBy 16 end.row + end.column
+    --
+    -- Note: This multiplies instead of using `Bitwise.shiftLeftBy 16`, because bitwise operations work on 32 bits, meaning
+    -- that positions 65536 lines apart would be considered to be the same.
+    ( start.row * 65536 + start.column
+    , end.row * 65536 + end.column
     )
