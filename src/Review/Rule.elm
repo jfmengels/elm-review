@@ -346,6 +346,7 @@ These types and functions are deprecated and should not be used, as there are no
 
 -}
 
+import Array exposing (Array)
 import Dict exposing (Dict)
 import Elm.Docs
 import Elm.Project
@@ -5660,9 +5661,11 @@ computeModuleWithRuleVisitors initialProject module_ inputRuleModuleVisitors (Re
             , extractSourceCode =
                 if requestedData.sourceCodeExtractor then
                     let
-                        lines : List String
+                        lines : Array String
                         lines =
-                            String.lines (ProjectModule.source module_)
+                            ProjectModule.source module_
+                                |> String.lines
+                                |> Array.fromList
                     in
                     \range -> extractSourceCode lines range
 
@@ -6423,13 +6426,16 @@ visitCaseBranch caseBlockWithRange (( _, caseExpression ) as caseBranch) rules =
         |> mutatingMap (runCaseBranchVisitorOnExit caseBlockWithRange caseBranch)
 
 
-extractSourceCode : List String -> Range -> String
+{-| The lines are in an `Array` and not in a `List`, because rules may do this for a lot of nodes:
+finding the first line of the range in a `List` takes longer and longer towards the end of large files.
+-}
+extractSourceCode : Array String -> Range -> String
 extractSourceCode lines { start, end } =
-    case List.drop (start.row - 1) lines of
-        [] ->
+    case Array.get (start.row - 1) lines of
+        Nothing ->
             ""
 
-        firstLine :: rest ->
+        Just firstLine ->
             if start.row == end.row then
                 Unicode.slice
                     (start.column - 1)
@@ -6437,35 +6443,31 @@ extractSourceCode lines { start, end } =
                     firstLine
 
             else
-                let
-                    { linesTaken, lastLine } =
-                        takeNLines (end.row - start.row - 1) rest ""
-                in
                 Unicode.dropLeft (start.column - 1) firstLine
-                    ++ linesTaken
-                    ++ (case lastLine of
-                            Just lastLine_ ->
-                                "\n" ++ Unicode.left (end.column - 1) lastLine_
+                    ++ takeLines start.row (end.row - 1) lines ""
+                    ++ (case Array.get (end.row - 1) lines of
+                            Just lastLine ->
+                                "\n" ++ Unicode.left (end.column - 1) lastLine
 
                             Nothing ->
                                 ""
                        )
 
 
-takeNLines : Int -> List String -> String -> { linesTaken : String, lastLine : Maybe String }
-takeNLines n lines linesTaken =
-    if n <= 0 then
-        { linesTaken = linesTaken, lastLine = List.head lines }
+{-| Take the lines between two indices (`to` is not included), each one after a line break.
+-}
+takeLines : Int -> Int -> Array String -> String -> String
+takeLines from to lines linesTaken =
+    if from >= to then
+        linesTaken
 
     else
-        case lines of
-            [] ->
-                { linesTaken = linesTaken, lastLine = Nothing }
+        case Array.get from lines of
+            Just line ->
+                takeLines (from + 1) to lines (linesTaken ++ "\n" ++ line)
 
-            line :: rest ->
-                takeNLines (n - 1)
-                    rest
-                    (linesTaken ++ "\n" ++ line)
+            Nothing ->
+                linesTaken
 
 
 type RuleProjectVisitor
