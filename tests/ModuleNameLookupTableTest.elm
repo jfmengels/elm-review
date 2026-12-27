@@ -379,6 +379,51 @@ fn =
                             , under = "module"
                             }
                         ]
+        , test "should not get confused by the names that an earlier declaration defined around a let block" <|
+            \() ->
+                let
+                    lookupFunction : ModuleNameLookupTable -> Range -> Maybe ModuleName
+                    lookupFunction =
+                        ModuleNameLookupTable.moduleNameAt
+
+                    rule : Rule
+                    rule =
+                        createRule
+                            (Rule.withExpressionEnterVisitor (expressionVisitor lookupFunction)
+                                >> Rule.withDeclarationEnterVisitor (declarationVisitor lookupFunction)
+                            )
+                in
+                """module A exposing (..)
+import Html exposing (..)
+first input =
+    let
+        text =
+            let
+                value =
+                    input
+            in
+            value
+    in
+    text
+second =
+    input
+third =
+    text
+"""
+                    |> Review.Test.runWithProjectData project rule
+                    |> Review.Test.expectErrors
+                        [ Review.Test.error
+                            { message = """
+<nothing>.input -> <nothing>.input
+<nothing>.value -> <nothing>.value
+<nothing>.text -> <nothing>.text
+<nothing>.input -> Html.input
+<nothing>.text -> Html.text
+"""
+                            , details = [ "details" ]
+                            , under = "module"
+                            }
+                        ]
         , test "should not get confused about type constructors and type aliases" <|
             \() ->
                 let

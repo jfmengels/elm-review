@@ -8,6 +8,7 @@
 - Added [`Review.Project.getModuleByPath`].
 - Fixed an issue where changes to `elm.json` (through an automatic fix or in watch mode) would get ignored, yielding incorrect results.
 - Fixed an issue where `ModuleNameLookupTable` would sometimes yield an incorrect confuse type constructors for type aliases in expressions.
+- Fixed an issue where `ModuleNameLookupTable` would say that an imported value was defined in the current module, when an earlier declaration with a `let` block had a local value of the same name.
 - When Elm files are syntactically incorrect, there is now a single global error reported listing the files, instead of one error per file.  
 - Some performance optimizations (thanks [@Arkham](https://github.com/Arkham)!)
 
