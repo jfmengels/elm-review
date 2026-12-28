@@ -629,6 +629,7 @@ visitExpressions node context =
         visitExpressions
         newContext
         (expressionChildren node)
+        |> expressionExitVisitor node
         |> popScopeExit node
 
 
@@ -1441,6 +1442,18 @@ popScopeExit (Node range _) context =
 
     else
         context
+
+
+expressionExitVisitor : Node Expression -> Context -> Context
+expressionExitVisitor (Node _ node) context =
+    case node of
+        Expression.LetExpression _ ->
+            -- Leaves the scope that expressionEnterVisitor entered. Otherwise the names in it
+            -- (or in the scope of the function around it) would be seen as local in the next declarations.
+            { context | scopes = NonEmpty.pop context.scopes }
+
+        _ ->
+            context
 
 
 expressionEnterVisitor : Node Expression -> Context -> Context
